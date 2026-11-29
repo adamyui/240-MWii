@@ -131,6 +131,27 @@ FocusScope {
             moduleId: ""
         })
 
+        // POINTER — air-mouse / Wii-style cursor and the tile home screen.
+        items.push({
+            type: "list_single",
+            key: "pointer",
+            label: "Pointer",
+            options: ["ON", "OFF"],
+            value: appSettings["pointer"] || "ON",
+            description: "Use an air mouse or remote cursor to point and click
+Right click goes back",
+            moduleId: ""
+        })
+        items.push({
+            type: "list_single",
+            key: "home_layout",
+            label: "Home Screen",
+            options: ["TILES", "LIST"],
+            value: appSettings["home_layout"] || "TILES",
+            description: "[TILES] Big icon tiles  [LIST] Classic text menu",
+            moduleId: ""
+        })
+
         // SCREEN SAVER section — single control: OFF disables, a number sets the
         // timeout for both menu idle and playback pause (handled inside mpv).
         items.push({
@@ -311,6 +332,21 @@ FocusScope {
 
         Keys.onReturnPressed: {
             var row = settingsItems[currentIndex]
+            // Select also steps a list_single forward, so a pointer click
+            // (which only sends Select) can change options.
+            if (row && row.type === "list_single") {
+                var opts = row.options
+                var newIdx = (opts.indexOf(row.value) + 1) % opts.length
+                var newVal = opts[newIdx]
+                var savedVal = row.values ? row.values[newIdx] : newVal
+                var updated = settingsItems.slice()
+                updated[currentIndex] = Object.assign({}, row, { value: newVal })
+                var savedIndex = currentIndex
+                settingsItems = updated
+                currentIndex = savedIndex
+                appCore.save_setting(row.moduleId, row.key, savedVal)
+                return
+            }
             if (row && row.type === "submenu") {
                 if (row.key === "software_update")
                     settingsRoot.navigateTo("views/Update.qml", {}, { currentIndex: settingsList.currentIndex })

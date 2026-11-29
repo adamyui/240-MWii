@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# ──────────────────────────────────────────────────────────────────────────────
+# Build THIS checkout on the Raspberry Pi and install it over an existing
+# 240-MP install (/opt/240mp), keeping the launcher and autostart service that
+# the official install.sh created.
+#
+# Usage (on the Pi, from the repo folder):
+#   bash scripts/install-from-source.sh
+# ──────────────────────────────────────────────────────────────────────────────
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+INSTALL_DIR="/opt/240mp"
+if [ ! -d "$INSTALL_DIR" ]; then
+    echo "Error: $INSTALL_DIR not found. Run the official install.sh once first"
+    echo "(it installs the launcher, runtime packages and autostart service)."
+    exit 1
+fi
+
+echo "Installing build dependencies..."
+sudo apt-get update -qq
+sudo apt-get install -y \
+    build-essential cmake \
+    qt6-base-dev qt6-declarative-dev \
+    qml6-module-qtquick qml6-module-qtquick-controls \
+    qml6-module-qtquick-window qml6-module-qtquick-effects \
+    libqt6svg6 qt6-svg-dev qt6-svg-plugins qt6-wayland \
+    libdrm-dev libxkbcommon-dev libssl-dev \
+    libsdl2-dev \
+    mpv
+
+echo "Building (this takes a while on a Pi)..."
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j"$(nproc)"
+
+SERVICE_WAS_ACTIVE=0
+if systemctl is-active --quiet 240mp 2>/dev/null; then
+    SERVICE_WAS_ACTIVE=1
+    echo "Stopping the 240mp service..."
+    sudo systemctl stop 240mp
+fi
+
+echo "Installing to $INSTALL_DIR..."
+sudo cmake --install build --prefix "$INSTALL_DIR"
+sudo chown -R "$(id -un):" "$INSTALL_DIR"
+
+if [ "$SERVICE_WAS_ACTIVE" = 1 ]; then
+    echo "Starting the 240mp service..."
+    sudo systemctl start 240mp
+else
+    echo "Done. Run '240mp' to start it."
+fi
+
+echo
+echo "Note: Settings > Software Update installs the OFFICIAL release and would"
+echo "replace this build. Re-run this script after 'git pull' instead."

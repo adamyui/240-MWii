@@ -107,6 +107,8 @@ void AppCore::scan_for_modules() {
         QVariantMap entry;
         entry["name"]        = m.name;
         entry["entry_point"] = entryPoint;
+        // Icon for the tile home screen (ModuleList.qml, TILES layout).
+        entry["icon"]        = moduleIconUrl(m);
         displayData.append(entry);
         qDebug("[AppCore] Module: %s -> %s", qPrintable(m.name), qPrintable(entryPoint));
     }
@@ -133,6 +135,8 @@ void AppCore::scan_for_modules() {
             }
             if (!entry.contains("entry_point"))
                 entry["entry_point"] = QStringLiteral("modules/%1/%2").arg(m.folder, m.entryQml);
+            if (!entry.contains("icon"))
+                entry["icon"] = moduleIconUrl(m);
             displayData.append(entry);
             qDebug("[AppCore] Menu entry from %s: %s -> %s", qPrintable(m.id),
                    qPrintable(entry.value("name").toString()),
@@ -224,13 +228,18 @@ void AppCore::save_setting(const QString &moduleId, const QString &key, const QV
         emit moduleSettingChanged(moduleId, key, value);
 }
 
+QString AppCore::moduleIconUrl(const ModuleEntry &m) const {
+    if (m.iconRel.isEmpty())
+        return QString();
+    const QString iconPath = QStringLiteral("%1/modules/%2/%3")
+                                 .arg(m_appRoot, m.folder, m.iconRel);
+    return QUrl::fromLocalFile(iconPath).toString();
+}
+
 QVariant AppCore::get_module_info(const QString &moduleId) {
     for (const auto &m : m_modules) {
         if (m.id == moduleId) {
-            QString iconPath = QStringLiteral("%1/modules/%2/%3")
-                                   .arg(m_appRoot, m.folder, m.iconRel);
-            QString iconUrl = QUrl::fromLocalFile(iconPath).toString();
-            return QVariantMap{{"name", m.name}, {"icon", iconUrl}};
+            return QVariantMap{{"name", m.name}, {"icon", moduleIconUrl(m)}};
         }
     }
     return QVariantMap{};

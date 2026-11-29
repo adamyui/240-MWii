@@ -217,7 +217,9 @@ FocusScope {
         Keys.onReturnPressed: {
             var item = schemaItems[currentIndex]
             if (!item) return
-            if (item.type === "toggle") {
+            // list_single steps forward on Select too, so a pointer click
+            // (which only sends Select) can change it.
+            if (item.type === "toggle" || item.type === "list_single") {
                 moduleSettingsRoot.cycleValue(currentIndex, 1)
             } else if (item.type === "multiselect_submenu") {
                 moduleSettingsRoot.navigateTo("views/MultiSelectSettings.qml", {

@@ -78,6 +78,8 @@ private slots:
     void onBackendAuthStateChanged();
 
 private:
+    // file:// URL of a module's manifest icon, or empty if it declares none.
+    QString moduleIconUrl(const ModuleEntry &m) const;
     QJsonObject loadConfig() const;
     void saveConfig(const QJsonObject &config) const;
     QString moduleIdForBackend(QObject *backend) const;

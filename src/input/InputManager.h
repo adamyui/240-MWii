@@ -57,6 +57,13 @@ public:
     // pad's Back button can still cancel the overlay.
     Q_INVOKABLE void setRemapCapture(bool active);
 
+    // One-shot action (press + release) from the pointer layer
+    // (views/Components/PointerLayer.qml). Takes the same names as input.cfg
+    // ("up", "down", "left", "right", "select", "back", "play_pause") and is
+    // delivered exactly like a gamepad press, so views never learn that a
+    // mouse/air-mouse was involved.
+    Q_INVOKABLE void triggerAction(const QString &name);
+
 signals:
     void gamepadConnectedChanged();
     void lastInputDeviceChanged();

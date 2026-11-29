@@ -683,6 +683,16 @@ void InputManager::deliverPress(Action a, bool autoRepeat) {
         emit mpvKeyRequested(mpvKeyForAction(a));
 }
 
+void InputManager::triggerAction(const QString &name) {
+    bool ok = false;
+    const Action a = actionFromString(name.trimmed().toLower(), &ok);
+    if (!ok || a == Action::None)
+        return;
+    deliverPress(a, false);
+    if (windowActive())
+        postKey(qtKeyForAction(a), QEvent::KeyRelease, false);
+}
+
 void InputManager::onRepeatDelayElapsed() {
     if (m_heldDirection == Action::None)
         return;

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Window
+import Components
 
 Window {
     id: root
@@ -96,6 +97,8 @@ Window {
         function onAppSettingChanged(key, value) {
             if (key === "color_scheme") {
                 root.currentTheme = value
+            } else if (key === "pointer") {
+                root.pointerEnabled = (value !== "OFF")
             } else if (key === "screensaver_timeout") {
                 var sec = parseInt(value)
                 if (sec > 0) {
@@ -136,6 +139,9 @@ Window {
             savedTheme = "Video 1"
         }
         root.currentTheme = savedTheme
+
+        // Pointer / air-mouse support (views/Components/PointerLayer.qml).
+        root.pointerEnabled = !(cfg.app && cfg.app.pointer === "OFF")
 
         // Screensaver: the tracker starts disabled; this is the single place the
         // saved setting is applied (live changes land in onAppSettingChanged above,
@@ -181,6 +187,12 @@ Window {
     // engine invalidates the root context itself.
     readonly property var hints: inputManager ? inputManager.hints : ({})
     readonly property string appVersion: appCore ? appCore.appVersion : ""
+
+    // --- POINTER (air mouse) ---
+    // Views that opt in with pointerActivate() compare against this to draw a
+    // hover state. Bound through root like hints, so it's teardown-safe.
+    property bool pointerEnabled: true
+    readonly property var pointerHoverItem: pointerLayer.hoverItem
 
     // --- SCREEN SAVER STATE ---
     property bool screenSaverActive: false
@@ -280,6 +292,24 @@ Window {
                 moduleLoader.setSource(prev.source, { "navParams": prev.params, "navListState": prev.listState || {} })
             }
 
+        }
+    }
+
+    // --- POINTER LAYER ---
+    // Above the views, below the screen saver. Turns hover/clicks/wheel into
+    // the same actions a gamepad sends; see the component for the contract.
+    PointerLayer {
+        id: pointerLayer
+        anchors.fill: parent
+        z: 9000
+        target: moduleLoader
+        active: root.pointerEnabled
+        suspended: idleTracker.mpvActive || idleTracker.scriptActive
+        onActivity: idleTracker.resetActivity()
+        interceptClick: function() {
+            if (!root.screenSaverActive) return false
+            root.dismissScreenSaver()
+            return true
         }
     }
 
