@@ -29,9 +29,17 @@ sudo apt-get install -y \
     libsdl2-dev \
     mpv
 
-echo "Building (this takes a while on a Pi)..."
+# One compile job per ~1.5 GB of RAM (Qt/C++ files can each need close to
+# 1 GB), capped at the CPU count. A 1 GB Pi builds one file at a time instead
+# of running out of memory and stalling. Override with JOBS=n.
+MEM_MB=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo)
+JOBS="${JOBS:-$(( MEM_MB / 1500 ))}"
+[ "$JOBS" -lt 1 ] && JOBS=1
+[ "$JOBS" -gt "$(nproc)" ] && JOBS=$(nproc)
+
+echo "Building with $JOBS job(s) for ${MEM_MB} MB RAM (this takes a while on a Pi)..."
 cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j"$(nproc)"
+cmake --build build -j"$JOBS"
 
 SERVICE_WAS_ACTIVE=0
 if systemctl is-active --quiet 240mp 2>/dev/null; then
