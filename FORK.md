@@ -39,8 +39,8 @@ itself with `root.pointerHoverItem`.
 2. On the Pi, clone this fork and run the source installer:
 
    ```bash
-   git clone -b pointer-ui https://github.com/adamyui/240-MP.git
-   cd 240-MP
+   git clone -b pointer-ui https://github.com/adamyui/240-MWii.git
+   cd 240-MWii
    bash scripts/install-from-source.sh
    ```
 
