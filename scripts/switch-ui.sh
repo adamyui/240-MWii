@@ -35,11 +35,34 @@ PY
     exit 0
 fi
 
+# ── Stopping the app without powering the Pi off ─────────────────────────────
+# The official autostart service runs /usr/local/bin/240mp-stop after the app
+# exits, and that powers the Pi off for a normal stop. While we stop the
+# service here, a RUNTIME drop-in clears ExecStopPost. It lives in /run, so a
+# reboot removes it even if this script dies part way through.
+DROPIN_DIR=/run/systemd/system/240mp.service.d
+DROPIN="$DROPIN_DIR/no-poweroff.conf"
+
+stop_240mp_safely() {
+    sudo mkdir -p "$DROPIN_DIR"
+    printf '[Service]\nExecStopPost=\n' | sudo tee "$DROPIN" > /dev/null
+    sudo systemctl daemon-reload
+    sudo systemctl stop 240mp
+}
+
+restore_240mp_poweroff_hook() {
+    if [ -f "$DROPIN" ]; then
+        sudo rm -f "$DROPIN"
+        sudo systemctl daemon-reload
+    fi
+}
+trap restore_240mp_poweroff_hook EXIT
+
 # Stop the app first so it can't overwrite config.json on exit.
 SERVICE_WAS_ACTIVE=0
 if systemctl is-active --quiet 240mp 2>/dev/null; then
     SERVICE_WAS_ACTIVE=1
-    sudo systemctl stop 240mp
+    stop_240mp_safely
 fi
 
 mkdir -p "$DATA_DIR"
@@ -59,6 +82,7 @@ PY
 echo "Interface set to $STYLE"
 
 if [ "$SERVICE_WAS_ACTIVE" = 1 ]; then
+    restore_240mp_poweroff_hook
     sudo systemctl start 240mp
     echo "240mp restarted."
 fi

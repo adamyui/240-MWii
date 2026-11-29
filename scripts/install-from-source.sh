@@ -41,11 +41,34 @@ echo "Building with $JOBS job(s) for ${MEM_MB} MB RAM (this takes a while on a P
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j"$JOBS"
 
+# ── Stopping the app without powering the Pi off ─────────────────────────────
+# The official autostart service runs /usr/local/bin/240mp-stop after the app
+# exits, and that powers the Pi off for a normal stop. While we stop the
+# service here, a RUNTIME drop-in clears ExecStopPost. It lives in /run, so a
+# reboot removes it even if this script dies part way through.
+DROPIN_DIR=/run/systemd/system/240mp.service.d
+DROPIN="$DROPIN_DIR/no-poweroff.conf"
+
+stop_240mp_safely() {
+    sudo mkdir -p "$DROPIN_DIR"
+    printf '[Service]\nExecStopPost=\n' | sudo tee "$DROPIN" > /dev/null
+    sudo systemctl daemon-reload
+    sudo systemctl stop 240mp
+}
+
+restore_240mp_poweroff_hook() {
+    if [ -f "$DROPIN" ]; then
+        sudo rm -f "$DROPIN"
+        sudo systemctl daemon-reload
+    fi
+}
+trap restore_240mp_poweroff_hook EXIT
+
 SERVICE_WAS_ACTIVE=0
 if systemctl is-active --quiet 240mp 2>/dev/null; then
     SERVICE_WAS_ACTIVE=1
-    echo "Stopping the 240mp service..."
-    sudo systemctl stop 240mp
+    echo "Stopping the 240mp service (the Pi stays on)..."
+    stop_240mp_safely
 fi
 
 echo "Installing to $INSTALL_DIR..."
@@ -53,6 +76,7 @@ sudo cmake --install build --prefix "$INSTALL_DIR"
 sudo chown -R "$(id -un):" "$INSTALL_DIR"
 
 if [ "$SERVICE_WAS_ACTIVE" = 1 ]; then
+    restore_240mp_poweroff_hook
     echo "Starting the 240mp service..."
     sudo systemctl start 240mp
 else
