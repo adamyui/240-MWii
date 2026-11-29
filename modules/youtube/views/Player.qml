@@ -161,7 +161,13 @@ FocusScope {
             return
         }
         var resolution = appCore.get_setting(moduleRoot.moduleId, "playback_resolution") || "480p"
-        ytdlArgs = ["--ytdl=yes", "--ytdl-format=" + youtubeBackend.ytdlFormatForResolution(resolution)]
+        var args = ["--ytdl=yes", "--ytdl-format=" + youtubeBackend.ytdlFormatForResolution(resolution)]
+        // Signed in: play as the account and mark the video watched, so
+        // Recommended learns from what's watched here.
+        var accountArgs = youtubeBackend.ytdlPlaybackArgs()
+        for (var ai = 0; ai < accountArgs.length; ai++)
+            args.push(accountArgs[ai])
+        ytdlArgs = args
 
         var resumeSetting = appCore.get_setting(moduleRoot.moduleId, "resume_playback") || "Ask"
         var saved = youtubeBackend.getSavedPosition(videoId)

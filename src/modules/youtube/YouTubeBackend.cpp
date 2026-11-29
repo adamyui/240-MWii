@@ -3,6 +3,7 @@
 
 #include <QDateTime>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -18,6 +19,7 @@
 
 static const char *kSubscriptionsFileName = "youtube_subscriptions.txt";
 static const char *kPlaylistsFileName     = "youtube_playlists.txt";
+static const char *kCookiesFileName       = "youtube_cookies.txt";
 
 static QString watchUrlFor(const QString &videoId) {
     return QStringLiteral("https://www.youtube.com/watch?v=") + videoId;
@@ -553,6 +555,135 @@ QVariantList YouTubeBackend::buildPlaylistList() const {
         playlists << p;
     }
     return playlists; // file order — the user's own curation is the sort
+}
+
+// ---------------------------------------------------------------------------
+// Recommended (240-MWii) — the signed-in home feed via yt-dlp ":ytrec".
+// ---------------------------------------------------------------------------
+
+QString YouTubeBackend::cookiesFilePath() const {
+    return m_dataRoot + "/" + kCookiesFileName;
+}
+
+bool YouTubeBackend::hasCookies() const {
+    const QFileInfo fi(cookiesFilePath());
+    return fi.isFile() && fi.size() > 0;
+}
+
+QVariantMap YouTubeBackend::check_recommended() const {
+    QVariantMap r;
+    r["signedIn"]    = hasCookies();
+    r["ytdlp"]       = !ytdlp::locate(m_dataRoot).isEmpty();
+    r["cookiesPath"] = cookiesFilePath();
+    return r;
+}
+
+QStringList YouTubeBackend::ytdlPlaybackArgs() const {
+    if (!hasCookies())
+        return {};
+    // -append takes one key=value each, so a path with commas stays intact.
+    // An empty value passes a bare flag.
+    return { QStringLiteral("--ytdl-raw-options-append=cookies=") + cookiesFilePath(),
+             QStringLiteral("--ytdl-raw-options-append=mark-watched=") };
+}
+
+void YouTubeBackend::sign_out() {
+    QFile::remove(cookiesFilePath());
+    m_recVideos.clear();
+    m_recFetchedMs = 0;
+}
+
+void YouTubeBackend::load_recommended(bool forceRefresh) {
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (!forceRefresh && m_recFetchedMs > 0 && now - m_recFetchedMs < kCacheTtlMs) {
+        emit recommendedLoaded(m_recVideos);
+        return;
+    }
+    if (m_recProc)
+        return; // already fetching — its result will be emitted
+    if (!hasCookies()) {
+        emit recommendedFailed(QStringLiteral("NOT SIGNED IN\nOPEN SIGN IN FROM THE YOUTUBE MENU"));
+        return;
+    }
+    const QString bin = ytdlp::locate(m_dataRoot);
+    if (bin.isEmpty()) {
+        emit recommendedFailed(QStringLiteral("YT-DLP NOT FOUND\nPLEASE SEE THE WIKI TO INSTALL IT"));
+        return;
+    }
+
+    // The cookies file is a login: keep it readable by this user only.
+    QFile::setPermissions(cookiesFilePath(), QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+
+    auto *proc = new QProcess(this);
+    m_recProc = proc;
+    const QStringList args{
+        // yt-dlp writes refreshed cookies back here, which keeps the session alive.
+        QStringLiteral("--cookies"), cookiesFilePath(),
+        QStringLiteral("--flat-playlist"),
+        QStringLiteral("-I"), QStringLiteral("1:%1").arg(kMaxRecommendedItems),
+        QStringLiteral("--no-warnings"),
+        QStringLiteral("--print"),
+        QStringLiteral("%(.{id,title,channel,uploader,url})j"),
+        QStringLiteral("--"),
+        QStringLiteral(":ytrec"),
+    };
+
+    auto finish = [this, proc]() {
+        if (m_recProc != proc)
+            return; // already handled (FailedToStart then finished)
+        m_recProc = nullptr;
+        proc->deleteLater();
+
+        QVariantList videos;
+        const QList<QByteArray> lines = proc->readAllStandardOutput().split('\n');
+        for (const QByteArray &line : lines) {
+            const QJsonObject obj = QJsonDocument::fromJson(line.trimmed()).object();
+            const QString videoId = obj.value(QLatin1String("id")).toString();
+            if (videoId.isEmpty())
+                continue;
+            QString channel = obj.value(QLatin1String("channel")).toString();
+            if (channel.isEmpty())
+                channel = obj.value(QLatin1String("uploader")).toString();
+            QVariantMap v;
+            v["videoId"]     = videoId;
+            v["title"]       = obj.value(QLatin1String("title")).toString();
+            v["channelId"]   = QString();
+            v["channelName"] = channel;
+            v["publishedAt"] = QString();
+            v["publishedMs"] = qint64(0);
+            v["url"]         = watchUrlFor(videoId);
+            v["isShort"]     = obj.value(QLatin1String("url")).toString()
+                                   .contains(QLatin1String("/shorts/"));
+            videos.append(v);
+        }
+
+        if (!videos.isEmpty()) {
+            m_recVideos    = videos;
+            m_recFetchedMs = QDateTime::currentMSecsSinceEpoch();
+            emit recommendedLoaded(videos);
+            return;
+        }
+        const QString err = QString::fromUtf8(proc->readAllStandardError()).toLower();
+        qWarning("[YouTube] Recommended fetch failed: %s", qPrintable(err.left(400)));
+        if (err.contains(QLatin1String("sign in")) || err.contains(QLatin1String("login"))
+            || err.contains(QLatin1String("cookies")) || proc->exitCode() == 0) {
+            emit recommendedFailed(QStringLiteral("YOUR YOUTUBE SIGN-IN HAS EXPIRED\n"
+                                                  "EXPORT A NEW COOKIES FILE\n"
+                                                  "SEE SIGN IN IN THE YOUTUBE MENU"));
+        } else {
+            emit recommendedFailed(QStringLiteral("COULD NOT LOAD RECOMMENDED\n"
+                                                  "CHECK YOUR NETWORK CONNECTION AND THAT\n"
+                                                  "YT-DLP IS INSTALLED AND UP TO DATE"));
+        }
+    };
+    connect(proc, &QProcess::finished, this, finish);
+    connect(proc, &QProcess::errorOccurred, this,
+            [finish](QProcess::ProcessError processError) {
+                if (processError == QProcess::FailedToStart)
+                    finish();
+            });
+    QTimer::singleShot(kRecommendedTimeoutMs, proc, [proc]() { proc->kill(); });
+    proc->start(bin, args);
 }
 
 // ---------------------------------------------------------------------------

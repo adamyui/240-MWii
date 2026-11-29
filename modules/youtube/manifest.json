@@ -50,6 +50,13 @@
       "label": "Delete History",
       "type": "action",
       "action_slot": "delete_history"
+    },
+    {
+      "key": "sign_out",
+      "label": "Sign Out",
+      "type": "action",
+      "action_slot": "sign_out",
+      "description": "Deletes youtube_cookies.txt from this Pi. Recommended stops until you sign in again."
     }
   ]
 }

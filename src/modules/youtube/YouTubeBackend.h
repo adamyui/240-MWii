@@ -25,6 +25,14 @@
 // Two user files besides subscriptions/playlists:
 //   youtube_history.json     — watch history + resume positions, keyed by videoId
 //   youtube_watch_later.json — ordered saved-video list (newest first)
+//
+// 240-MWii: Recommended. Signing in means a Netscape-format cookies file
+// exported from a browser at <dataRoot>/youtube_cookies.txt. The home feed is
+// fetched with yt-dlp ":ytrec" using those cookies, and playback passes them to
+// mpv's ytdl_hook with --mark-watched so the account's recommendations learn
+// from what is watched on the Pi.
+class QProcess;
+
 class YouTubeBackend : public QObject {
     Q_OBJECT
 public:
@@ -67,6 +75,14 @@ public:
     Q_INVOKABLE void         removeFromWatchLater(const QString &videoId);
     Q_INVOKABLE void         delete_watch_later(); // settings action slot
 
+    // Recommended (signed-in home feed). check_recommended() is synchronous:
+    // { signedIn: bool, ytdlp: bool, cookiesPath: QString }
+    Q_INVOKABLE QVariantMap check_recommended() const;
+    Q_INVOKABLE void        load_recommended(bool forceRefresh = false);
+    // Extra mpv args for playback: the cookies + --mark-watched when signed in.
+    Q_INVOKABLE QStringList ytdlPlaybackArgs() const;
+    Q_INVOKABLE void        sign_out();            // settings action slot
+
 signals:
     void subscriptionsFeedLoaded(const QVariant &videos);
     void channelsLoaded(const QVariant &channels);
@@ -74,6 +90,8 @@ signals:
     void playlistsLoaded(const QVariant &playlists);
     void playlistVideosLoaded(const QString &playlistId, const QVariant &videos);
     void errorOccurred(const QString &message);
+    void recommendedLoaded(const QVariant &videos);
+    void recommendedFailed(const QString &message);
 
 private:
     struct ChannelEntry {
@@ -119,8 +137,16 @@ private:
     void         finishPlaylistAggregate();
     QVariantList buildPlaylistList() const;
 
+    QString      cookiesFilePath() const;
+    bool         hasCookies() const;
+
     QString m_appRoot;
     QString m_dataRoot;
+
+    // Recommended feed cache (one list, same TTL as the RSS cache)
+    QVariantList m_recVideos;
+    qint64       m_recFetchedMs = 0;
+    QProcess    *m_recProc = nullptr;   // in-flight fetch, or null
     QNetworkAccessManager m_nam;
 
     QHash<QString, ChannelEntry> m_channels;  // in-memory session cache
@@ -150,4 +176,6 @@ private:
     static constexpr int    kMaxPlaylistItems = 500;             // caps infinite Mix/Radio lists
     static constexpr int    kMaxConcurrentPlaylistFetches = 2;   // yt-dlp is heavy on the Pi
     static constexpr int    kPlaylistFetchTimeoutMs = 60000;
+    static constexpr int    kMaxRecommendedItems = 60;
+    static constexpr int    kRecommendedTimeoutMs = 90000;  // yt-dlp start-up is slow on a Pi
 };

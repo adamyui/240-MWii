@@ -4,7 +4,9 @@ import Components
 // Video list — serves the aggregated Subscriptions feed (mode "feed"), a single
 // channel's videos (mode "channel"), a user playlist ("playlist"), the saved
 // Watch Later list ("watchlater") and the recently-watched History list
-// ("history"). Right on any row opens the save/remove watch-later overlay.
+// ("history"), plus the signed-in Recommended feed ("recommended", 240-MWii).
+// Right on any row opens the save/remove watch-later overlay (in the tile
+// layout: Right from the right-hand column).
 FocusScope {
     id: itemsRoot
 
@@ -92,7 +94,9 @@ FocusScope {
         } else {
             isLoading = true
             errorMessage = ""
-            if (mode === "feed")
+            if (mode === "recommended")
+                youtubeBackend.load_recommended()
+            else if (mode === "feed")
                 youtubeBackend.load_subscriptions_feed()
             else if (mode === "playlist")
                 youtubeBackend.load_playlist_videos(playlistId)
@@ -103,6 +107,21 @@ FocusScope {
 
     Connections {
         target: youtubeBackend
+
+        function onRecommendedLoaded(videos) {
+            if (itemsRoot.mode !== "recommended")
+                return
+            itemsRoot.isLoading = false
+            itemsRoot.items = itemsRoot.filterShorts(videos)
+            itemsRoot.restoreListIndex()
+        }
+
+        function onRecommendedFailed(msg) {
+            if (itemsRoot.mode !== "recommended")
+                return
+            itemsRoot.isLoading = false
+            itemsRoot.errorMessage = msg
+        }
 
         function onSubscriptionsFeedLoaded(videos) {
             if (itemsRoot.mode !== "feed")
@@ -147,7 +166,8 @@ FocusScope {
         anchors.leftMargin: root.sw * 0.125
         iconSource: moduleRoot.moduleIcon
         title: moduleRoot.moduleName
-        subtitle: itemsRoot.mode === "feed" ? "Subscriptions"
+        subtitle: itemsRoot.mode === "recommended" ? "Recommended"
+                : itemsRoot.mode === "feed" ? "Subscriptions"
                 : itemsRoot.mode === "watchlater" ? "Watch Later"
                 : itemsRoot.mode === "history" ? "History"
                 : itemsRoot.mode === "playlist" ? itemsRoot.playlistName
@@ -184,33 +204,48 @@ FocusScope {
     }
 
     // List
-    ListView {
+    TileGrid {
         id: itemList
         model: itemsRoot.items
+        // 240-MWii: video thumbnails, 3 across.
+        tileColumns: 3
+        tileImageAspect: 0.5625
+        rowHeight: root.sh * 0.075 //36
         opacity: wlOverlayVisible ? 0.3 : 1
         anchors.top: parent.top
         anchors.left: parent.left
-        anchors.topMargin: root.sh * 0.25
-        anchors.leftMargin: root.sw * 0.115625
-        width: root.sw * 0.76875
-        height: root.sh * 0.525
+        anchors.topMargin: tiled ? root.sh * 0.2 : root.sh * 0.25
+        anchors.leftMargin: tiled ? root.sw * 0.1 : root.sw * 0.115625
+        width: tiled ? root.sw * 0.8 : root.sw * 0.76875
+        height: tiled ? root.sh * 0.64 : root.sh * 0.525
         clip: true
         focus: true
 
         delegate: Item {
-            width: itemList.width
-            height: root.sh * 0.075 //36
+            width: itemList.cellWidth
+            height: itemList.cellHeight
+
+            PosterTile {
+                visible: itemList.tiled
+                anchors.fill: parent
+                current: itemList.currentIndex === index
+                title: modelData.title || ""
+                // YouTube's standard 320x180 thumbnail
+                imageSource: (itemList.tiled && modelData.videoId)
+                             ? "https://i.ytimg.com/vi/" + modelData.videoId + "/mqdefault.jpg" : ""
+            }
 
             // Full-width background highlight for the active row
             Rectangle {
                 color: root.accentColor
                 anchors.fill: parent
-                visible: itemList.currentIndex === index
+                visible: !itemList.tiled && itemList.currentIndex === index
             }
 
             // Vertical stack for Subtitle and Title
             Column {
                 id: textColumn
+                visible: !itemList.tiled
                 anchors.left: parent.left
                 anchors.leftMargin: root.sw * 0.0109375 //7
                 anchors.verticalCenter: parent.verticalCenter
@@ -243,7 +278,7 @@ FocusScope {
                     }
 
                     SequentialAnimation {
-                        running: (itemList.currentIndex === index) &&
+                        running: !itemList.tiled && (itemList.currentIndex === index) &&
                                  (titleLabel.implicitWidth > titleClip.width)
                         loops: Animation.Infinite
                         onRunningChanged: if (!running) titleLabel.x = 0
@@ -282,7 +317,7 @@ FocusScope {
                 event.accepted = true
                 return
             }
-            if (count === 0) return
+            if (count === 0 || gridUp()) return
             if (currentIndex > 0) currentIndex--
             else currentIndex = count - 1
             itemList.positionViewAtIndex(itemList.currentIndex, ListView.Contain)
@@ -294,7 +329,7 @@ FocusScope {
                 event.accepted = true
                 return
             }
-            if (count === 0) return
+            if (count === 0 || gridDown()) return
             if (currentIndex < count - 1) currentIndex++
             else currentIndex = 0
             itemList.positionViewAtIndex(itemList.currentIndex, ListView.Contain)
@@ -317,6 +352,10 @@ FocusScope {
             }
             if (event.key === Qt.Key_Escape || event.key === Qt.Key_Backspace || event.key === Qt.Key_Back) {
                 itemsRoot.goBack()
+                event.accepted = true
+            } else if (event.key === Qt.Key_Left && itemList.gridLeft()) {
+                event.accepted = true
+            } else if (event.key === Qt.Key_Right && itemList.gridRight()) {
                 event.accepted = true
             } else if (event.key === Qt.Key_Right) {
                 openWatchLaterOverlay()

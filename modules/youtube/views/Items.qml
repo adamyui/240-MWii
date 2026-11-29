@@ -31,6 +31,31 @@ FocusScope {
     Component.onCompleted: {
         var subsStatus = youtubeBackend.check_subscriptions()
         var plStatus = youtubeBackend.check_playlists()
+        var rec = youtubeBackend.check_recommended()
+
+        // 240-MWii: a signed-in account (cookies file) makes Recommended the
+        // first row, and the module opens straight into it. Without one, a
+        // Sign In row explains how; the menu no longer needs the
+        // subscriptions/playlists files to open.
+        if (rec.signedIn || !subsStatus.ok && !plStatus.ok && !subsStatus.fileExists && !plStatus.fileExists) {
+            var acct = []
+            if (rec.signedIn) acct.push("Recommended")
+            if (subsStatus.ok) acct.push("Subscriptions", "Channels")
+            if (plStatus.ok) acct.push("Playlists")
+            if (youtubeBackend.getWatchLater().length > 0) acct.push("Watch Later")
+            if (youtubeBackend.getHistory().length > 0) acct.push("History")
+            if (!rec.signedIn) acct.push("Sign In")
+            items = acct
+            var r = navListState.currentIndex !== undefined ? navListState.currentIndex : 0
+            itemList.currentIndex = Math.min(r, Math.max(0, items.length - 1))
+            // First entry into the module (no saved list state): go straight to
+            // Recommended. Back from there returns to this menu.
+            if (rec.signedIn && navListState.currentIndex === undefined)
+                Qt.callLater(function() {
+                    itemsRoot.navigateTo("Subscriptions.qml", { mode: "recommended" }, { currentIndex: 0 })
+                })
+            return
+        }
         if (!subsStatus.ok && !plStatus.ok) {
             // A file that exists but failed its check has the more actionable
             // error; with no files at all, point at both options.
@@ -53,6 +78,7 @@ FocusScope {
             list.push("Watch Later")
         if (youtubeBackend.getHistory().length > 0)
             list.push("History")
+        list.push("Sign In")
         items = list
         var restore = navListState.currentIndex !== undefined ? navListState.currentIndex : 0
         itemList.currentIndex = Math.min(restore, Math.max(0, itemList.count - 1))
@@ -94,31 +120,41 @@ FocusScope {
     }
 
     // List
-    ListView {
+    TileGrid {
         id: itemList
         model: itemsRoot.items
+        tileColumns: 3
+        tileImageAspect: 0   // text tiles
         visible: !isLoading && errorMessage === ""
         anchors.top: parent.top
         anchors.left: parent.left
-        anchors.topMargin: root.sh * 0.25
-        anchors.leftMargin: root.sw * 0.115625
-        width: root.sw * 0.76875
-        height: root.sh * 0.525
+        anchors.topMargin: tiled ? root.sh * 0.2 : root.sh * 0.25
+        anchors.leftMargin: tiled ? root.sw * 0.1 : root.sw * 0.115625
+        width: tiled ? root.sw * 0.8 : root.sw * 0.76875
+        height: tiled ? root.sh * 0.64 : root.sh * 0.525
         clip: true
         focus: true
 
         delegate: Item {
-            width: itemList.width
-            height: root.sh * 0.0583333
+            width: itemList.cellWidth
+            height: itemList.cellHeight
+
+            PosterTile {
+                visible: itemList.tiled
+                anchors.fill: parent
+                current: itemList.currentIndex === index
+                title: modelData
+            }
 
             Rectangle {
                 color: root.accentColor
                 anchors.fill: label
-                visible: itemList.currentIndex === index
+                visible: !itemList.tiled && itemList.currentIndex === index
             }
 
             Text {
                 id: label
+                visible: !itemList.tiled
                 text: modelData
                 color: itemList.currentIndex === index ? root.surfaceColor : root.primaryColor
                 font.family: root.globalFont
@@ -137,7 +173,11 @@ FocusScope {
             if (!selected)
                 return
             var state = { currentIndex: itemList.currentIndex }
-            if (selected === "Subscriptions")
+            if (selected === "Recommended")
+                navigateTo("Subscriptions.qml", { mode: "recommended" }, state)
+            else if (selected === "Sign In")
+                navigateTo("SignIn.qml", {}, state)
+            else if (selected === "Subscriptions")
                 navigateTo("Subscriptions.qml", { mode: "feed" }, state)
             else if (selected === "Channels")
                 navigateTo("Channels.qml", {}, state)
@@ -148,13 +188,15 @@ FocusScope {
             else if (selected === "History")
                 navigateTo("Subscriptions.qml", { mode: "history" }, state)
         }
+        Keys.onLeftPressed: gridLeft()
+        Keys.onRightPressed: gridRight()
         Keys.onUpPressed: {
-            if (count === 0) return
+            if (count === 0 || gridUp()) return
             if (currentIndex > 0) currentIndex--
             else currentIndex = count - 1
         }
         Keys.onDownPressed: {
-            if (count === 0) return
+            if (count === 0 || gridDown()) return
             if (currentIndex < count - 1) currentIndex++
             else currentIndex = 0
         }

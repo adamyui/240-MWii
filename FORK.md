@@ -29,6 +29,10 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   - Menus with no artwork (categories, genres, folders) use large text tiles.
   - Images are resized by the Plex server before download, so the Pi only
     loads small, tile-sized pictures.
+- **YouTube Recommended.** Once you're signed in (see below), YouTube opens
+  on your recommended videos as thumbnail tiles. Subscriptions, Playlists,
+  Watch Later and History are one Back away. Videos you play on the Pi are
+  marked watched on your account, so the recommendations learn from them.
 - **Theme picker.** In the 240-MWii interface, *Settings > Color Scheme*
   opens a grid of theme previews. Moving over one previews it on the whole
   screen, Select applies it, and Back keeps your old theme.
@@ -89,3 +93,37 @@ bash <(curl -fsSL https://github.com/anthonycaccese/240-mp/releases/latest/downl
 # Back to 240-MWii (fast, since the earlier build is reused)
 cd ~/240-MWii && bash scripts/install-from-source.sh
 ```
+
+## Signing in to YouTube (for Recommended)
+
+Google sign-in can't happen on the Pi itself: YouTube blocks the "enter a
+code" device sign-in for third-party apps. Instead, 240-MWii uses your
+browser's YouTube cookies.
+
+1. In Chrome or Edge on your computer, install the **Get cookies.txt
+   LOCALLY** extension. In its extension settings, turn on **Allow in
+   Incognito/InPrivate**.
+2. Open a private (Incognito/InPrivate) window, go to youtube.com and sign
+   in.
+3. Click the extension and choose **Export**. A file such as
+   `www.youtube.com_cookies.txt` downloads. Close the private window straight
+   away, which keeps those cookies from being rotated.
+4. Copy the file to the Pi from PowerShell (use your Pi's username and IP):
+
+   ```powershell
+   scp "$HOME\Downloads\www.youtube.com_cookies.txt" youruser@192.168.1.16:.local/share/240-MP/youtube_cookies.txt
+   ```
+
+5. On the TV, open YouTube → **Sign In** → Select (Check Again).
+
+Notes:
+
+- **The file works like a password for that Google account.** 240-MWii makes
+  it readable only by your user, but a second Google account is the safer
+  choice. yt-dlp's documentation also warns that YouTube may restrict
+  accounts used with automation tools.
+- Cookies expire, often after a few weeks. When Recommended says your
+  sign-in has expired, repeat steps 2–4.
+- *Settings → YouTube → Sign Out* deletes the file from the Pi.
+- Keep yt-dlp up to date (see the YouTube wiki). Old versions often stop
+  working with YouTube.
