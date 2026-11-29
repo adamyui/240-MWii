@@ -75,30 +75,37 @@ FocusScope {
     }
 
     // Body
-    ListView {
+    TileGrid {
         id: menuList
+        // Text tiles: these are menu choices, not media.
+        tileColumns: 3
+        tileImageAspect: 0
         model: menuItems
         anchors.top: parent.top
         anchors.left: parent.left
-        anchors.topMargin: root.sh * 0.25 //120
-        anchors.leftMargin: root.sw * 0.115625 //74
-        width: root.sw * 0.76875 //492
-        height: root.sh * 0.525 //252
+        // Tiles use a taller, wider area than the original row list.
+        anchors.topMargin: menuList.tiled ? root.sh * 0.2 : root.sh * 0.25 //120
+        anchors.leftMargin: menuList.tiled ? root.sw * 0.1 : root.sw * 0.115625 //74
+        width: menuList.tiled ? root.sw * 0.8 : root.sw * 0.76875 //492
+        height: menuList.tiled ? root.sh * 0.64 : root.sh * 0.525 //252
         clip: true
         focus: true
 
         Keys.onUpPressed: {
-            if (count === 0) return
+            if (count === 0 || gridUp()) return
             if (currentIndex > 0) currentIndex--
             else currentIndex = count - 1
             menuList.positionViewAtIndex(menuList.currentIndex, ListView.Contain)
         }
         Keys.onDownPressed: {
-            if (count === 0) return
+            if (count === 0 || gridDown()) return
             if (currentIndex < count - 1) currentIndex++
             else currentIndex = 0
             menuList.positionViewAtIndex(menuList.currentIndex, ListView.Contain)
         }
+
+        Keys.onLeftPressed: gridLeft()
+        Keys.onRightPressed: gridRight()
 
         Keys.onReturnPressed: {
             var item = menuItems[currentIndex]
@@ -122,11 +129,19 @@ FocusScope {
         }
 
         delegate: Item {
-            width: menuList.width
-            height: root.sh * 0.0583333 //28
+            width: menuList.cellWidth
+            height: menuList.cellHeight
+
+            PosterTile {
+                visible: menuList.tiled
+                anchors.fill: parent
+                current: menuList.currentIndex === index
+                title: modelData.label || ""
+            }
 
             Item {
                 id: textClip
+                visible: !menuList.tiled
                 width: Math.min(rowText.implicitWidth, menuList.width)
                 height: parent.height
                 clip: true

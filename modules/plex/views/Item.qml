@@ -71,6 +71,9 @@ FocusScope {
     // and the { focusRow: 1 } Extras.qml passes back).
     property int focusRow: 0
 
+    // 240-MWii: poster beside the details, clickable buttons and track rows.
+    readonly property bool tiled: root.tilesUI
+
     // Ordered list of currently reachable focus rows
     function activeRows() {
         var rows = [0]
@@ -315,10 +318,10 @@ FocusScope {
         visible: detail !== null
         anchors.top: parent.top
         anchors.left: parent.left
-        anchors.topMargin: root.sh * 0.25 //120
-        anchors.leftMargin: root.sw * 0.115625 //74
-        width: root.sw * 0.76875 //492
-        height: root.sh * 0.525 //252
+        anchors.topMargin: detailRoot.tiled ? root.sh * 0.2 : root.sh * 0.25 //120
+        anchors.leftMargin: detailRoot.tiled ? root.sw * 0.1 : root.sw * 0.115625 //74
+        width: detailRoot.tiled ? root.sw * 0.8 : root.sw * 0.76875 //492
+        height: detailRoot.tiled ? root.sh * 0.64 : root.sh * 0.525 //252
         clip: true
 
         Row {
@@ -326,12 +329,35 @@ FocusScope {
             height: root.sh * 0.35 //168
             spacing: root.sw * 0.0375 //24
 
+            // 240-MWii poster
+            Rectangle {
+                visible: detailRoot.tiled
+                height: parent.height
+                width: height / 1.5
+                color: Qt.rgba(0, 0, 0, 0.35)
+                border.width: Math.max(2, root.sh * 0.004)
+                border.color: root.tertiaryColor
+                Image {
+                    anchors.fill: parent
+                    anchors.margins: parent.border.width
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    sourceSize.width: Math.max(1, Math.round(width))
+                    sourceSize.height: Math.max(1, Math.round(height))
+                    // plexBackend is a context property: guard it, it's null during teardown.
+                    source: (plexBackend && detailRoot.tiled && item.posterThumb)
+                            ? plexBackend.image_url(item.posterThumb, 200, 300) : ""
+                }
+            }
+
             Column {
                 width: root.sw * 0.1875 //120
 
                 // PLAY / RSUM button
                 Rectangle {
                     id: playButton
+                    function pointerHover() { detailRoot.focusRow = 0 }
+                    function pointerActivate() { detailRoot.focusRow = 0; inputManager.triggerAction("select") }
                     color: focusRow === 0 ? root.accentColor : root.surfaceColor
                     border.color: focusRow === 0 ? root.accentColor : root.tertiaryColor
                     width: root.sw * 0.1875 //120
@@ -350,6 +376,8 @@ FocusScope {
                 // Extras Button
                 Rectangle {
                     id: extrasButton
+                    function pointerHover() { detailRoot.focusRow = 1 }
+                    function pointerActivate() { detailRoot.focusRow = 1; inputManager.triggerAction("select") }
                     visible: detailRoot.hasExtras
                     color: focusRow === 1 ? root.accentColor : Qt.rgba(baseColor.r, baseColor.g, baseColor.b, 0.1)
                     width: parent.width
@@ -371,6 +399,8 @@ FocusScope {
                 // unchanged either way.
                 Rectangle {
                     id: writeCardButton
+                    function pointerHover() { detailRoot.focusRow = 4 }
+                    function pointerActivate() { detailRoot.focusRow = 4; inputManager.triggerAction("select") }
                     visible: cardWriter.available
                     color: focusRow === 4 ? root.accentColor : Qt.rgba(baseColor.r, baseColor.g, baseColor.b, 0.1)
                     width: parent.width
@@ -390,7 +420,10 @@ FocusScope {
 
             Column {
                 topPadding: root.sh * 0.0083333 //4
-                width: root.sw * 0.54375 //348
+                width: detailRoot.tiled
+                       ? itemDetails.parent.width - root.sw * 0.1875 - 2 * itemDetails.spacing
+                         - itemDetails.height / 1.5
+                       : root.sw * 0.54375 //348
                 spacing: root.sh * 0.0166667 //8
 
                 //Name
@@ -481,6 +514,8 @@ FocusScope {
         // AUDIO row
         Item {
             id: audioRow
+            function pointerHover() { detailRoot.focusRow = 2 }
+            function pointerActivate() { detailRoot.focusRow = 2; inputManager.triggerAction("right") }
             visible: detail && detail.audioStreams && detail.audioStreams.length > 0
             anchors.top: pbSettingsLabel.bottom
             anchors.left: parent.left
@@ -539,6 +574,8 @@ FocusScope {
         // SUBTITLES row
         Item {
             id: subtitleRow
+            function pointerHover() { detailRoot.focusRow = 3 }
+            function pointerActivate() { detailRoot.focusRow = 3; inputManager.triggerAction("right") }
             visible: detail && detail.subtitleStreams && detail.subtitleStreams.length > 1
             anchors.top: audioRow.bottom
             anchors.left: parent.left

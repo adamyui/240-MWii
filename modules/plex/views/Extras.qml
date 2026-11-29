@@ -107,17 +107,19 @@ FocusScope {
     focus: true
 
     Keys.onUpPressed: {
-        if (launchingExtra || extras.length === 0) return
+        if (launchingExtra || extras.length === 0 || itemList.gridUp()) return
         if (itemList.currentIndex > 0) itemList.currentIndex--
         else itemList.currentIndex = extras.length - 1
         itemList.positionViewAtIndex(itemList.currentIndex, ListView.Contain)
     }
     Keys.onDownPressed: {
-        if (launchingExtra || extras.length === 0) return
+        if (launchingExtra || extras.length === 0 || itemList.gridDown()) return
         if (itemList.currentIndex < extras.length - 1) itemList.currentIndex++
         else itemList.currentIndex = 0
         itemList.positionViewAtIndex(itemList.currentIndex, ListView.Contain)
     }
+    Keys.onLeftPressed: if (!launchingExtra) itemList.gridLeft()
+    Keys.onRightPressed: if (!launchingExtra) itemList.gridRight()
     Keys.onReturnPressed: {
         if (launchingExtra) return
         var d = extras[itemList.currentIndex]
@@ -158,32 +160,48 @@ FocusScope {
     }
 
     // List
-    ListView {
+    TileGrid {
         id: itemList
         model: extras
+        // 240-MWii: 16:9 stills from each extra.
+        tileColumns: 3
+        tileImageAspect: 0.5625
+        rowHeight: root.sh * 0.075 //36
         anchors.top: parent.top
         anchors.left: parent.left
-        anchors.topMargin: root.sh * 0.25
-        anchors.leftMargin: root.sw * 0.115625
-        width: root.sw * 0.76875
-        height: root.sh * 0.525
+        anchors.topMargin: tiled ? root.sh * 0.2 : root.sh * 0.25
+        anchors.leftMargin: tiled ? root.sw * 0.1 : root.sw * 0.115625
+        width: tiled ? root.sw * 0.8 : root.sw * 0.76875
+        height: tiled ? root.sh * 0.64 : root.sh * 0.525
         clip: true
         focus: true
 
         delegate: Item {
-            width: itemList.width
-            height: root.sh * 0.075 //36
+            width: itemList.cellWidth
+            height: itemList.cellHeight
+
+            PosterTile {
+                visible: itemList.tiled
+                anchors.fill: parent
+                current: itemList.currentIndex === index
+                title: (modelData.extraTypeLabel ? modelData.extraTypeLabel + ": " : "")
+                       + (modelData.title || "")
+                // plexBackend is a context property: guard it, it's null during teardown.
+                imageSource: (plexBackend && itemList.tiled && modelData.thumb)
+                             ? plexBackend.image_url(modelData.thumb, 320, 180) : ""
+            }
 
             // Full-width background highlight for the active row
             Rectangle {
                 color: root.accentColor
                 anchors.fill: parent
-                visible: itemList.currentIndex === index
+                visible: !itemList.tiled && itemList.currentIndex === index
             }
 
             // Vertical stack for Type and Title
             Column {
                 id: textColumn
+                visible: !itemList.tiled
                 anchors.left: parent.left
                 anchors.leftMargin: root.sw * 0.0109375 //7
                 anchors.verticalCenter: parent.verticalCenter
@@ -216,7 +234,7 @@ FocusScope {
                     }
 
                     SequentialAnimation {
-                        running: (itemList.currentIndex === index) &&
+                        running: !itemList.tiled && (itemList.currentIndex === index) &&
                                  (extraTitle.implicitWidth > extraTitleClip.width)
                         loops: Animation.Infinite
                         onRunningChanged: if (!running) extraTitle.x = 0

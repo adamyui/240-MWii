@@ -109,32 +109,36 @@ FocusScope {
     }
 
     // Body
-    ListView {
+    TileGrid {
         id: libraryList
+        // Library tiles show Plex's collage of each library (16:9).
+        tileColumns: 3
+        tileImageAspect: 0.5625
         model: libraries
         anchors.top: parent.top
         anchors.left: parent.left
-        anchors.topMargin: root.sh * 0.25 //120
-        anchors.leftMargin: root.sw * 0.115625 //74
-        width: root.sw * 0.76875 //492
-        height: root.sh * 0.525 //252
+        // Tiles use a taller, wider area than the original row list.
+        anchors.topMargin: libraryList.tiled ? root.sh * 0.2 : root.sh * 0.25 //120
+        anchors.leftMargin: libraryList.tiled ? root.sw * 0.1 : root.sw * 0.115625 //74
+        width: libraryList.tiled ? root.sw * 0.8 : root.sw * 0.76875 //492
+        height: libraryList.tiled ? root.sh * 0.64 : root.sh * 0.525 //252
         clip: true
         focus: true
 
         Keys.onUpPressed: {
-            if (count === 0) return
+            if (count === 0 || gridUp()) return
             if (currentIndex > 0) currentIndex--
             else currentIndex = count - 1
             libraryList.positionViewAtIndex(libraryList.currentIndex, ListView.Contain)
         }
         Keys.onDownPressed: {
-            if (count === 0) return
+            if (count === 0 || gridDown()) return
             if (currentIndex < count - 1) currentIndex++
             else currentIndex = 0
             libraryList.positionViewAtIndex(libraryList.currentIndex, ListView.Contain)
         }
-        Keys.onLeftPressed: browseRoot.openServerSwitch()
-        Keys.onRightPressed: browseRoot.openServerSwitch()
+        Keys.onLeftPressed: if (!gridLeft()) browseRoot.openServerSwitch()
+        Keys.onRightPressed: if (!gridRight()) browseRoot.openServerSwitch()
 
         Keys.onReturnPressed: {
             var lib = libraries[currentIndex]
@@ -167,11 +171,20 @@ FocusScope {
         }
 
         delegate: Item {
-            width: libraryList.width
-            height: root.sh * 0.0583333 //28
+            width: libraryList.cellWidth
+            height: libraryList.cellHeight
+
+            PosterTile {
+                visible: libraryList.tiled
+                anchors.fill: parent
+                current: libraryList.currentIndex === index
+                title: modelData.title || ""
+                imageSource: (plexBackend && libraryList.tiled && modelData.thumb) ? plexBackend.image_url(modelData.thumb, 384, 216) : ""
+            }
 
             Item {
                 id: textClip
+                visible: !libraryList.tiled
                 width: Math.min(rowText.implicitWidth, libraryList.width)
                 height: parent.height
                 clip: true
@@ -198,7 +211,7 @@ FocusScope {
                 }
 
                 SequentialAnimation {
-                    running: (libraryList.currentIndex === index) &&
+                    running: !libraryList.tiled && (libraryList.currentIndex === index) &&
                              (rowText.implicitWidth > textClip.width)
                     loops: Animation.Infinite
                     onRunningChanged: if (!running) rowText.x = 0

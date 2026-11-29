@@ -800,6 +800,35 @@ QString PlexBackend::msToDisplay(int ms) {
     return QStringLiteral("%1MIN").arg(mins);
 }
 
+// ── Images for the tile UI (240-MWii) ─────────────────────────────────────────
+// Items carry raw server paths; QML turns them into sized, tokenized URLs with
+// image_url() only for the tiles actually on screen, so listing a 2,000-movie
+// library costs nothing extra.
+//
+// posterThumb: the 2:3 artwork that best represents a row. An episode in a
+// mixed list (Continue Watching, a playlist) shows its show's poster.
+static QString posterPathFor(const QJsonObject &m) {
+    const QString type = m["type"].toString();
+    QString p;
+    if (type == "episode") p = m["grandparentThumb"].toString();
+    if (p.isEmpty()) p = m["thumb"].toString();
+    if (p.isEmpty()) p = m["composite"].toString();
+    if (p.isEmpty()) p = m["parentThumb"].toString();
+    if (p.isEmpty()) p = m["grandparentThumb"].toString();
+    return p;
+}
+
+QString PlexBackend::image_url(const QString &path, int width, int height) const {
+    if (path.isEmpty()) return QString();
+    const QString base = serverUrl();
+    if (base.isEmpty()) return QString();
+    return base + QStringLiteral("/photo/:/transcode?width=%1&height=%2&minSize=1&upscale=1&url=")
+                      .arg(width).arg(height)
+         + QString::fromLatin1(QUrl::toPercentEncoding(path))
+         + QStringLiteral("&X-Plex-Token=")
+         + QString::fromLatin1(QUrl::toPercentEncoding(serverToken()));
+}
+
 QVariantMap PlexBackend::formatItem(const QJsonObject &m) const {
     return QVariantMap{
         {"ratingKey",              m["ratingKey"].toString()},
@@ -827,6 +856,8 @@ QVariantMap PlexBackend::formatItem(const QJsonObject &m) const {
         {"leafCount",              m["leafCount"].toInt()},
         {"viewedLeafCount",        m["viewedLeafCount"].toInt()},
         {"originallyAvailableAt",  m["originallyAvailableAt"].toString()},
+        {"thumb",                  m["thumb"].toString()},
+        {"posterThumb",            posterPathFor(m)},
     };
 }
 
@@ -1446,6 +1477,7 @@ void PlexBackend::load_libraries_impl() {
                     {"title",       s["title"].toString().toUpper()},
                     {"sectionId",   key},
                     {"sectionType", s["type"].toString()},
+                    {"thumb",       s["composite"].toString(s["thumb"].toString())},
                 });
             }
 
@@ -1516,10 +1548,13 @@ void PlexBackend::load_section_hubs(const QString &sectionId) {
         for (const auto &hv : hubs) {
             QJsonObject h = hv.toObject();
             if (h["Metadata"].toArray().isEmpty() && h["size"].toInt() == 0) continue;
+            const QJsonArray hubMeta = h["Metadata"].toArray();
             result.append(QVariantMap{
                 {"title",   h["title"].toString().toUpper()},
                 {"key",     h["key"].toString()},
                 {"hubKey",  h["hubKey"].toString()},
+                {"posterThumb", hubMeta.isEmpty() ? QString()
+                                                  : posterPathFor(hubMeta.first().toObject())},
             });
         }
         emit hubsLoaded(result);
@@ -1585,7 +1620,8 @@ void PlexBackend::load_collections(const QString &sectionId) {
         for (const auto &mv : metadata) {
             QJsonObject m = mv.toObject();
             items.append(QVariantMap{{"ratingKey",m["ratingKey"].toString()},
-                                     {"title",m["title"].toString().toUpper()},{"type","collection"}});
+                                     {"title",m["title"].toString().toUpper()},{"type","collection"},
+                                     {"posterThumb",posterPathFor(m)}});
         }
         emit collectionsLoaded(items);
     });
@@ -1629,7 +1665,8 @@ void PlexBackend::load_playlists(const QString &sectionId) {
         for (const auto &mv : metadata) {
             QJsonObject m = mv.toObject();
             items.append(QVariantMap{{"ratingKey",m["ratingKey"].toString()},
-                                     {"title",m["title"].toString().toUpper()},{"type","playlist"}});
+                                     {"title",m["title"].toString().toUpper()},{"type","playlist"},
+                                     {"posterThumb",posterPathFor(m)}});
         }
         emit playlistsLoaded(items);
     });
@@ -2051,6 +2088,7 @@ void PlexBackend::load_extras(const QString &ratingKey) {
                 }
             }
             detail["extraTypeLabel"] = label.isEmpty() ? QStringLiteral("EXTRA") : label;
+            detail["thumb"] = meta["thumb"].toString();
             items.append(detail);
         }
         emit extrasLoaded(items);

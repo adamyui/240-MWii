@@ -3,3 +3,5 @@ AppBar AppBar.qml
 ChoiceOverlay ChoiceOverlay.qml
 NfcCardWriter NfcCardWriter.qml
 PointerLayer PointerLayer.qml
+PosterTile PosterTile.qml
+TileGrid TileGrid.qml

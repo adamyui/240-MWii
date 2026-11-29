@@ -13,7 +13,12 @@ import QtQuick
 //
 // Items that aren't list rows can opt in by declaring a function
 // `pointerActivate()`; a click on them calls it instead of sending "select".
-// They can show a hover state by comparing against `root.pointerHoverItem`.
+// They can show a hover state by comparing against `root.pointerHoverItem`,
+// or declare `pointerHover()` to be told when the cursor reaches them.
+//
+// Lists whose keys are handled by their page rather than the list itself
+// (detail pages with a focusRow) can declare `pointerHover(index)` and
+// `pointerClick(index)`; those are used instead of moving focus to the list.
 //
 // While `suspended` (mpv playing, screen saver up) the cursor is hidden and
 // clicks map to play_pause / back so a remote's OK button still pauses video.
@@ -98,10 +103,15 @@ Item {
 
     function applyHover() {
         var t = targetsAt(_px, _py)
+        if (t.hook !== layer.hoverItem && t.hook && typeof t.hook.pointerHover === "function")
+            t.hook.pointerHover()
         layer.hoverItem = t.hook
-        if (t.list && !t.hook && t.list.activeFocus) {
+        if (t.list && !t.hook) {
             var idx = rowAt(t.list, _px, _py)
-            if (idx >= 0 && idx !== t.list.currentIndex)
+            if (idx < 0) return
+            if (typeof t.list.pointerHover === "function")
+                t.list.pointerHover(idx)
+            else if (t.list.activeFocus && idx !== t.list.currentIndex)
                 t.list.currentIndex = idx
         }
     }
@@ -125,6 +135,10 @@ Item {
         if (t.list) {
             var idx = rowAt(t.list, x, y)
             if (idx < 0) return
+            if (typeof t.list.pointerClick === "function") {
+                t.list.pointerClick(idx)
+                return
+            }
             if (!t.list.activeFocus) {
                 t.list.forceActiveFocus()
                 t.list.currentIndex = idx

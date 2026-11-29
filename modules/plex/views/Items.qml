@@ -80,6 +80,30 @@ FocusScope {
         return cardWriter.available ? 3 : 2
     }
 
+    // What a row/tile says. Folders get a trailing slash; an episode in a mixed
+    // list says which show and episode it is.
+    function rowLabel(row) {
+        if (!row) return ""
+        if (row.type === "folder") return (row.title || "") + "/"
+        if (row.type === "episode" && row.grandparentTitle) {
+            var sNum = (row.parentIndex != null) ? row.parentIndex : "?"
+            var eNum = (row.index != null) ? row.index : "?"
+            return row.grandparentTitle + " S" + sNum + "E" + eNum + ": " + (row.title || "")
+        }
+        var base = row.title || ""
+        return row.editionTitle ? base + " (" + row.editionTitle + ")" : base
+    }
+
+    // 240-MWii tiles: media lists get poster tiles, everything else (hubs of
+    // categories, genre values, folders) gets text tiles.
+    readonly property bool posterList: {
+        var media = ["library_all", "hub_items", "collection_items", "playlist_items",
+                     "continue_watching", "collections", "playlists", "hubs"]
+        if (media.indexOf(listType) >= 0) return true
+        return listType === "category_items" && items.length > 0
+               && items[0].type !== "genre_item"
+    }
+
     // First character as a bucket label; everything non-alphabetic shares '#'.
     function bucket(text) {
         var ch = text.charAt(0).toUpperCase()
@@ -472,21 +496,26 @@ FocusScope {
     }
 
     // Body
-    ListView {
+    TileGrid {
         id: itemList
         model: rows
+        tileColumns: itemListRoot.posterList ? 5 : 3
+        tileImageAspect: itemListRoot.posterList ? 1.5 : 0
         opacity: letterNavActive ? 0.3 : 1
         anchors.top: parent.top
         anchors.left: parent.left
-        anchors.topMargin: root.sh * 0.25 //120
-        anchors.leftMargin: root.sw * 0.115625 //74
-        width: showLetterNav ? root.sw * 0.671875 : root.sw * 0.76875 //430 or 492
-        height: root.sh * 0.525 //252
+        // Tiles use a taller, wider area than the original row list.
+        anchors.topMargin: tiled ? root.sh * 0.2 : root.sh * 0.25 //120
+        anchors.leftMargin: tiled ? root.sw * 0.08 : root.sw * 0.115625 //74
+        width: tiled ? (showLetterNav ? root.sw * 0.77 : root.sw * 0.84)
+                     : (showLetterNav ? root.sw * 0.671875 : root.sw * 0.76875) //430 or 492
+        height: tiled ? root.sh * 0.64 : root.sh * 0.525 //252
         clip: true
         focus: true
 
         Keys.onUpPressed: {
             if (count === 0) return
+            if (gridUp()) { itemListRoot.syncLetterToItem(); return }
             if (currentIndex > 0) {
                 currentIndex--
                 itemListRoot.syncLetterToItem()
@@ -500,6 +529,7 @@ FocusScope {
         }
         Keys.onDownPressed: {
             if (count === 0) return
+            if (gridDown()) { itemListRoot.syncLetterToItem(); return }
             if (currentIndex < count - 1) {
                 currentIndex++
                 itemListRoot.syncLetterToItem()
@@ -516,6 +546,12 @@ FocusScope {
             if (event.key === Qt.Key_Escape || event.key === Qt.Key_Backspace || event.key === Qt.Key_Back) {
                 itemListRoot.goBack()
                 event.accepted = true
+            } else if (event.key === Qt.Key_Left && itemList.gridLeft()) {
+                itemListRoot.syncLetterToItem()
+                event.accepted = true
+            } else if (event.key === Qt.Key_Right && itemList.gridRight()) {
+                itemListRoot.syncLetterToItem()
+                event.accepted = true
             } else if (event.key === Qt.Key_Right && showLetterNav && letterIndex.length > 0) {
                 itemListRoot.syncLetterToItem()
                 letterNavActive = true
@@ -525,11 +561,26 @@ FocusScope {
         }
 
         delegate: Item {
-            width: itemList.width
-            height: root.sh * 0.0583333 //28
+            width: itemList.cellWidth
+            height: itemList.cellHeight
+
+            PosterTile {
+                visible: itemList.tiled
+                anchors.fill: parent
+                current: itemList.currentIndex === index && !letterNavActive
+                title: itemListRoot.rowLabel(modelData)
+                dimmed: moduleRoot.isWatched(modelData)
+                progress: (modelData.duration > 0 && modelData.viewOffset > 0)
+                          ? modelData.viewOffset / modelData.duration : 0
+                // plexBackend is a context property: guard it, it's null during teardown.
+                imageSource: (plexBackend && itemList.tiled && itemListRoot.posterList
+                              && !modelData.__action && modelData.posterThumb)
+                             ? plexBackend.image_url(modelData.posterThumb, 200, 300) : ""
+            }
 
             Item {
                 id: textClip
+                visible: !itemList.tiled
                 width: Math.min(rowText.implicitWidth, itemList.width)
                 height: parent.height
                 clip: true
@@ -542,17 +593,7 @@ FocusScope {
 
                 Text {
                     id: rowText
-                    text: {
-                        if (modelData.type === "folder") return (modelData.title || "") + "/"
-                        if (modelData.type === "episode" && modelData.grandparentTitle) {
-                            var sNum = (modelData.parentIndex != null) ? modelData.parentIndex : "?"
-                            var eNum = (modelData.index != null) ? modelData.index : "?"
-                            return modelData.grandparentTitle + " S" + sNum + "E" + eNum
-                                   + ": " + (modelData.title || "")
-                        }
-                        var base = modelData.title || ""
-                        return modelData.editionTitle ? base + " (" + modelData.editionTitle + ")" : base
-                    }
+                    text: itemListRoot.rowLabel(modelData)
                     color: (itemList.currentIndex === index && !letterNavActive)
                        ? root.surfaceColor : root.primaryColor
                     // Watched rows fade toward the background; the focused row stays solid.
@@ -570,7 +611,7 @@ FocusScope {
                 }
 
                 SequentialAnimation {
-                    running: (itemList.currentIndex === index) &&
+                    running: !itemList.tiled && (itemList.currentIndex === index) &&
                              (rowText.implicitWidth > textClip.width)
                     loops: Animation.Infinite
                     onRunningChanged: if (!running) rowText.x = 0

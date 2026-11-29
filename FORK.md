@@ -17,6 +17,18 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   after 4 seconds without movement.
 - **Tile home screen.** The main menu shows each module's icon as a large
   tile, with a clickable Settings button.
+- **Plex in tiles, with artwork from your server.**
+  - Libraries show Plex's collage of each library.
+  - Movies, shows, collections, playlists, Recommended and Continue Watching
+    show posters. Watched items are dimmed, and partly watched ones have a
+    progress bar.
+  - Show and season pages add the poster, with a strip of season posters or
+    episode stills that you move through with Left/Right.
+  - Movie and episode pages add the poster. Their buttons and audio/subtitle
+    rows can be clicked.
+  - Menus with no artwork (categories, genres, folders) use large text tiles.
+  - Images are resized by the Plex server before download, so the Pi only
+    loads small, tile-sized pictures.
 - **Settings > Interface** switches between **240-MWII** (pointer and tiles)
   and **ORIGINAL** (no pointer, the classic text menu). In settings,
   clicking an option steps through its values.

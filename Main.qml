@@ -192,6 +192,8 @@ Window {
     // Views that opt in with pointerActivate() compare against this to draw a
     // hover state. Bound through root like hints, so it's teardown-safe.
     property bool pointerEnabled: true
+    // Tile layouts (TileGrid / PosterTile) follow the same Interface setting.
+    readonly property bool tilesUI: pointerEnabled
     readonly property var pointerHoverItem: pointerLayer.hoverItem
 
     // --- SCREEN SAVER STATE ---

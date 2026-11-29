@@ -39,6 +39,10 @@ public:
     Q_INVOKABLE void logout();
 
     // Browse
+    // Sized, tokenized URL for a raw image path from an item ("thumb",
+    // "posterThumb"), via the server's photo transcoder so the Pi only
+    // downloads what a tile needs. Empty in, empty out.
+    Q_INVOKABLE QString image_url(const QString &path, int width, int height) const;
     Q_INVOKABLE void load_libraries();
     Q_INVOKABLE void load_continue_watching();
     Q_INVOKABLE void load_section_hubs(const QString &sectionId);

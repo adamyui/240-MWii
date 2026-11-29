@@ -30,6 +30,10 @@ FocusScope {
     // compare against literal row numbers, keep working untouched.
     property int focusRow: 0
 
+    // 240-MWii: poster beside the details and a horizontal strip of tiles
+    // (Left/Right) instead of the row list.
+    readonly property bool tiled: root.tilesUI
+
     // When true, the next childrenLoaded signal carries episodes to play, not seasons to display
     property bool playOnLoad: false
     property bool waitingForOnDeck: false
@@ -121,7 +125,7 @@ FocusScope {
 
     Keys.onUpPressed: {
         if (focusRow === 2) {
-            if (seasonList.currentIndex > 0) {
+            if (!tiled && seasonList.currentIndex > 0) {
                 seasonList.currentIndex--
             } else {
                 focusRow = cardWriter.available ? 4 : (hasExtras ? 1 : 0)
@@ -132,7 +136,7 @@ FocusScope {
             focusRow = 0
         } else {
             if (seasons.length > 0) {
-                seasonList.currentIndex = seasons.length - 1
+                if (!tiled) seasonList.currentIndex = seasons.length - 1
                 focusRow = 2
             } else if (cardWriter.available) {
                 focusRow = 4
@@ -166,13 +170,23 @@ FocusScope {
                 focusRow = 0
             }
         } else {
-            if (seasonList.currentIndex < seasons.length - 1) {
+            if (!tiled && seasonList.currentIndex < seasons.length - 1) {
                 seasonList.currentIndex++
             } else {
-                seasonList.currentIndex = 0
+                if (!tiled) seasonList.currentIndex = 0
                 focusRow = 0
             }
         }
+        seasonList.positionViewAtIndex(seasonList.currentIndex, ListView.Contain)
+    }
+    Keys.onLeftPressed: {
+        if (!tiled || focusRow !== 2 || seasonList.currentIndex <= 0) return
+        seasonList.currentIndex--
+        seasonList.positionViewAtIndex(seasonList.currentIndex, ListView.Contain)
+    }
+    Keys.onRightPressed: {
+        if (!tiled || focusRow !== 2 || seasonList.currentIndex >= seasons.length - 1) return
+        seasonList.currentIndex++
         seasonList.positionViewAtIndex(seasonList.currentIndex, ListView.Contain)
     }
     Keys.onReturnPressed: {
@@ -232,10 +246,10 @@ FocusScope {
         visible: !isLoading
         anchors.top: parent.top
         anchors.left: parent.left
-        anchors.topMargin: root.sh * 0.25 //120
-        anchors.leftMargin: root.sw * 0.115625 //74
-        width: root.sw * 0.76875 //492
-        height: root.sh * 0.525 //252
+        anchors.topMargin: showRoot.tiled ? root.sh * 0.2 : root.sh * 0.25 //120
+        anchors.leftMargin: showRoot.tiled ? root.sw * 0.1 : root.sw * 0.115625 //74
+        width: showRoot.tiled ? root.sw * 0.8 : root.sw * 0.76875 //492
+        height: showRoot.tiled ? root.sh * 0.64 : root.sh * 0.525 //252
         clip: true
 
         Row {
@@ -243,12 +257,35 @@ FocusScope {
             height: root.sh * 0.2916667 //140
             spacing: root.sw * 0.0375 //24
 
+            // 240-MWii poster
+            Rectangle {
+                visible: showRoot.tiled
+                height: parent.height
+                width: height / 1.5
+                color: Qt.rgba(0, 0, 0, 0.35)
+                border.width: Math.max(2, root.sh * 0.004)
+                border.color: root.tertiaryColor
+                Image {
+                    anchors.fill: parent
+                    anchors.margins: parent.border.width
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    sourceSize.width: Math.max(1, Math.round(width))
+                    sourceSize.height: Math.max(1, Math.round(height))
+                    // plexBackend is a context property: guard it, it's null during teardown.
+                    source: (plexBackend && showRoot.tiled && item.posterThumb)
+                            ? plexBackend.image_url(item.posterThumb, 200, 300) : ""
+                }
+            }
+
             Column {
                 width: root.sw * 0.1875 //120
 
                 // PLAY / RSUM button
                 Rectangle {
                     id: playButton
+                    function pointerHover() { showRoot.focusRow = 0 }
+                    function pointerActivate() { showRoot.focusRow = 0; inputManager.triggerAction("select") }
                     color: focusRow === 0 ? root.accentColor : root.surfaceColor
                     border.color: focusRow === 0 ? root.accentColor : root.tertiaryColor
                     width: root.sw * 0.1875 //120
@@ -267,6 +304,8 @@ FocusScope {
                 // Extras Button
                 Rectangle {
                     id: extrasButton
+                    function pointerHover() { showRoot.focusRow = 1 }
+                    function pointerActivate() { showRoot.focusRow = 1; inputManager.triggerAction("select") }
                     visible: showRoot.hasExtras
                     color: focusRow === 1 ? root.accentColor : Qt.rgba(baseColor.r, baseColor.g, baseColor.b, 0.1)
                     width: parent.width
@@ -287,6 +326,8 @@ FocusScope {
                 // when there are no extras, leaving screen height unchanged.
                 Rectangle {
                     id: writeCardButton
+                    function pointerHover() { showRoot.focusRow = 4 }
+                    function pointerActivate() { showRoot.focusRow = 4; inputManager.triggerAction("select") }
                     visible: cardWriter.available
                     color: focusRow === 4 ? root.accentColor : Qt.rgba(baseColor.r, baseColor.g, baseColor.b, 0.1)
                     width: parent.width
@@ -306,7 +347,10 @@ FocusScope {
 
             Column {
                 topPadding: root.sh * 0.0083333 //4
-                width: root.sw * 0.54375 //348
+                width: showRoot.tiled
+                       ? showDetails.parent.width - root.sw * 0.1875 - 2 * showDetails.spacing
+                         - showDetails.height / 1.5
+                       : root.sw * 0.54375 //348
                 spacing: root.sh * 0.0166667 //8
 
                 //Name
@@ -391,19 +435,37 @@ FocusScope {
         ListView {
             id: seasonList
             model: seasons
+            orientation: showRoot.tiled ? ListView.Horizontal : ListView.Vertical
+            // Width of one strip tile, from the strip height and artwork shape.
+            readonly property real tileWidth:
+                (height - root.sh * 0.098) / 1.5 + root.sh * 0.024 + root.sh * 0.016
+            // The page owns the keys, so the pointer picks rows through these.
+            function pointerHover(i) { showRoot.focusRow = 2; currentIndex = i }
+            function pointerClick(i) { pointerHover(i); inputManager.triggerAction("select") }
             anchors.top: seasonListLabel.bottom
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.topMargin: root.sh * 0.0145833 //7
-            height: root.sh * 0.175 //84
+            height: showRoot.tiled ? root.sh * 0.27 : root.sh * 0.175 //84
             clip: true
 
             delegate: Item {
-                width: seasonList.width
-                height: root.sh * 0.0583333 //28
+                width: showRoot.tiled ? seasonList.tileWidth : seasonList.width
+                height: showRoot.tiled ? seasonList.height : root.sh * 0.0583333 //28
+
+                PosterTile {
+                    visible: showRoot.tiled
+                    anchors.fill: parent
+                    current: seasonList.currentIndex === index && focusRow === 2
+                    title: modelData.title || ""
+                    dimmed: moduleRoot.isWatched(modelData)
+                    progress: 0
+                    imageSource: (plexBackend && showRoot.tiled && modelData.posterThumb) ? plexBackend.image_url(modelData.posterThumb, 200, 300) : ""
+                }
 
                 Item {
                     id: textClip
+                    visible: !showRoot.tiled
                     width: Math.min(rowText.implicitWidth, seasonList.width)
                     height: parent.height
                     clip: true
@@ -441,7 +503,7 @@ FocusScope {
                     }
 
                     SequentialAnimation {
-                        running: (seasonList.currentIndex === index) &&
+                        running: !showRoot.tiled && (seasonList.currentIndex === index) &&
                                  (focusRow === 2) &&
                                  (rowText.implicitWidth > textClip.width)
                         loops: Animation.Infinite
