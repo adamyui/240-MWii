@@ -11,15 +11,15 @@ FocusScope {
     property var navParams: ({})
     property var navListState: ({})
 
-    // Home screen layout (Settings > Home Screen): "TILES" (icon grid, made
-    // for pointer use) or "LIST" (the original text menu).
+    // Home screen layout, from Settings > Interface: icon tiles for
+    // "240-MWII", the original text menu for "ORIGINAL".
     property bool tiles: true
     property var menuModel: []
     readonly property Item activeView: tiles ? tileGrid : menuList
 
     Component.onCompleted: {
         var cfg = appCore.get_settings()
-        tiles = !(cfg.app && cfg.app.home_layout === "LIST")
+        tiles = !(cfg.app && cfg.app.ui_style === "ORIGINAL")
         appCore.scan_for_modules()
     }
 

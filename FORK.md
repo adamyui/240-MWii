@@ -17,8 +17,9 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   after 4 seconds without movement.
 - **Tile home screen.** The main menu shows each module's icon as a large
   tile, with a clickable Settings button.
-- **Settings > Pointer** (ON/OFF) and **Settings > Home Screen**
-  (TILES/LIST). In settings, clicking an option steps through its values.
+- **Settings > Interface** switches between **240-MWII** (pointer and tiles)
+  and **ORIGINAL** (no pointer, the classic text menu). In settings,
+  clicking an option steps through its values.
 - Mouse buttons remapped under *Settings > Remote Controls* still work as
   before and take priority over the pointer.
 
@@ -48,3 +49,26 @@ itself with `root.pointerHoverItem`.
 
 Don't use *Settings > Software Update*. It installs the official release over
 this build.
+
+## Switching between 240-MWii and the original
+
+**The interface only (instant, settings kept).** In the app, open
+*Settings > Interface* and choose 240-MWII or ORIGINAL. From SSH, run:
+
+```bash
+bash ~/240-MWii/scripts/switch-ui.sh original   # classic 240-MP menus
+bash ~/240-MWii/scripts/switch-ui.sh mwii       # pointer + icon tiles
+bash ~/240-MWii/scripts/switch-ui.sh            # show the current one
+```
+
+**The whole app (official release vs. this fork).** Your settings, Plex
+sign-in and libraries live in `~/.local/share/240-MP/` and aren't touched
+either way.
+
+```bash
+# Official 240-MP release
+bash <(curl -fsSL https://github.com/anthonycaccese/240-mp/releases/latest/download/install.sh)
+
+# Back to 240-MWii (fast, since the earlier build is reused)
+cd ~/240-MWii && bash scripts/install-from-source.sh
+```

@@ -97,8 +97,8 @@ Window {
         function onAppSettingChanged(key, value) {
             if (key === "color_scheme") {
                 root.currentTheme = value
-            } else if (key === "pointer") {
-                root.pointerEnabled = (value !== "OFF")
+            } else if (key === "ui_style") {
+                root.pointerEnabled = (value !== "ORIGINAL")
             } else if (key === "screensaver_timeout") {
                 var sec = parseInt(value)
                 if (sec > 0) {
@@ -140,8 +140,8 @@ Window {
         }
         root.currentTheme = savedTheme
 
-        // Pointer / air-mouse support (views/Components/PointerLayer.qml).
-        root.pointerEnabled = !(cfg.app && cfg.app.pointer === "OFF")
+        // Interface style: "240-MWII" (pointer + tiles) or "ORIGINAL".
+        root.pointerEnabled = !(cfg.app && cfg.app.ui_style === "ORIGINAL")
 
         // Screensaver: the tracker starts disabled; this is the single place the
         // saved setting is applied (live changes land in onAppSettingChanged above,

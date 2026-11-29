@@ -131,24 +131,15 @@ FocusScope {
             moduleId: ""
         })
 
-        // POINTER — air-mouse / Wii-style cursor and the tile home screen.
+        // INTERFACE: switch between this fork's pointer + tile UI and the
+        // original 240-MP interface (no pointer, text-list home screen).
         items.push({
             type: "list_single",
-            key: "pointer",
-            label: "Pointer",
-            options: ["ON", "OFF"],
-            value: appSettings["pointer"] || "ON",
-            description: "Use an air mouse or remote cursor to point and click
-Right click goes back",
-            moduleId: ""
-        })
-        items.push({
-            type: "list_single",
-            key: "home_layout",
-            label: "Home Screen",
-            options: ["TILES", "LIST"],
-            value: appSettings["home_layout"] || "TILES",
-            description: "[TILES] Big icon tiles  [LIST] Classic text menu",
+            key: "ui_style",
+            label: "Interface",
+            options: ["240-MWII", "ORIGINAL"],
+            value: appSettings["ui_style"] || "240-MWII",
+            description: "[240-MWII] Pointer + icon tiles  [ORIGINAL] Classic 240-MP menus",
             moduleId: ""
         })
 
