@@ -19,6 +19,10 @@ FocusScope {
     // highlighted key); the keys themselves are clickable.
     function pointerActivate() {}
 
+    // Opened by typing on a list: the first letter is already in, and Enter
+    // should search straight away.
+    Component.onCompleted: if (navParams.typed) keyboard.typedPhysically = true
+
     function runSearch() {
         var q = keyboard.text.trim()
         if (q === "") return

@@ -34,9 +34,14 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   Watch Later and History are one Back away. Videos you play on the Pi are
   marked watched on your account, so the recommendations learn from them.
 - **YouTube Search.** Search from the YouTube menu, or with the SEARCH button
-  on Recommended. An on-screen keyboard works with the d-pad, the pointer
-  or a USB keyboard, and results show as thumbnail tiles. No sign-in
-  needed.
+  on Recommended. An on-screen keyboard works with the d-pad and the
+  pointer, and results show as thumbnail tiles. No sign-in needed.
+  A remote with a built-in keyboard (or a USB keyboard) works too:
+  - start typing on any YouTube screen to open Search with that letter;
+  - Enter right after typing searches. After using the arrows, Enter
+    presses the highlighted on-screen key;
+  - Shift and keys remapped under Remote Controls type normally while
+    searching.
 - **Theme picker.** In the 240-MWii interface, *Settings > Color Scheme*
   opens a grid of theme previews. Moving over one previews it on the whole
   screen, Select applies it, and Back keeps your old theme.

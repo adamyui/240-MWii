@@ -15,8 +15,21 @@ FocusScope {
         if (event.key === Qt.Key_Escape || event.key === Qt.Key_Backspace || event.key === Qt.Key_Back) {
             goBack()
             event.accepted = true
+        } else if (errorMessage === "" && typedSearchStart(event)) {
+            event.accepted = true
         }
     }
+
+    // Type-to-search: a letter or digit from a keyboard (a remote's built-in
+    // keyboard or USB) opens Search with it already typed.
+    function typedSearchStart(event) {
+        if (event.text.length !== 1 || !/[A-Za-z0-9]/.test(event.text)) return false
+        if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return false
+        navigateTo("Search.qml", { typed: true, navListState: { query: event.text } },
+                   { currentIndex: itemList.currentIndex })
+        return true
+    }
+
 
     property var items: []
     property bool isLoading: false

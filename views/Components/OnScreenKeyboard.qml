@@ -7,8 +7,9 @@ import QtQuick
 //   accepted()  SEARCH key / Enter on SEARCH
 //   canceled()  Back, or Backspace on an empty entry
 //
-// Real keyboard: printable keys type, Backspace deletes. Arrows/Enter/Escape
-// keep their remote meanings, so a USB keyboard and a remote both work.
+// Real keyboard (a remote's built-in keyboard or USB): printable keys type,
+// Backspace deletes, Enter right after typing submits. Arrows and Back keep
+// their remote meanings, so the grid and a keyboard can be mixed freely.
 FocusScope {
     id: osk
 
@@ -65,30 +66,65 @@ FocusScope {
         text += ch
     }
 
-    Keys.onUpPressed:    r = (r + rows.length - 1) % rows.length
-    Keys.onDownPressed:  r = (r + 1) % rows.length
-    Keys.onLeftPressed: {
+    // True right after typing on a physical keyboard (a remote's built-in
+    // keyboard, a USB keyboard): Enter then submits, like any search box.
+    // Using the arrows or the pointer on the key grid turns it off again, so
+    // Enter/OK presses the highlighted on-screen key.
+    property bool typedPhysically: false
+    onRChanged: typedPhysically = false
+    onCChanged: typedPhysically = false
+
+    function moveUp()    { r = (r + rows.length - 1) % rows.length }
+    function moveDown()  { r = (r + 1) % rows.length }
+    function moveLeft() {
         var s = keyStart(r, c)
         c = s > 0 ? keyStart(r, s - 1) : keyStart(r, columns - 1)
     }
-    Keys.onRightPressed: {
+    function moveRight() {
         var k = keyAt(r, c), s = keyStart(r, c)
         c = (s + k.w < columns) ? s + k.w : 0
     }
-    Keys.onReturnPressed: press(keyAt(r, c))
-    Keys.onEnterPressed:  press(keyAt(r, c))
-    Keys.onPressed: function(event) {
-        if (event.key === Qt.Key_Escape || event.key === Qt.Key_Back) {
-            osk.canceled(); event.accepted = true
-        } else if (event.key === Qt.Key_Backspace) {
-            if (text.length > 0) text = text.slice(0, -1)
-            else osk.canceled()
-            event.accepted = true
-        } else if (event.key === Qt.Key_Space) {
-            type(" "); event.accepted = true
-        } else if (event.text.length === 1 && event.text.charCodeAt(0) > 32
-                   && !(event.modifiers & Qt.ControlModifier)) {
-            type(event.text); event.accepted = true
+
+    // Typing goes through a real (hidden) text field so the app treats this
+    // as text entry: InputManager then leaves Right Shift and keys remapped
+    // under Settings > Remote Controls alone, so they type normally. Arrows,
+    // OK/Enter and Back are intercepted first and drive the key grid.
+    function syncSink() {
+        if (sink.text !== text) { sink.text = text; sink.cursorPosition = text.length }
+    }
+    onTextChanged: syncSink()
+    Component.onCompleted: syncSink()   // initial text set before sink existed
+
+    TextInput {
+        id: sink
+        focus: true
+        width: 1
+        height: 1
+        opacity: 0
+        maximumLength: osk.maxLength
+        onTextEdited: { osk.text = text; osk.typedPhysically = true }
+
+        Keys.onPressed: function(event) {
+            switch (event.key) {
+            case Qt.Key_Up:    osk.moveUp();    event.accepted = true; return
+            case Qt.Key_Down:  osk.moveDown();  event.accepted = true; return
+            case Qt.Key_Left:  osk.moveLeft();  event.accepted = true; return
+            case Qt.Key_Right: osk.moveRight(); event.accepted = true; return
+            case Qt.Key_Return:
+            case Qt.Key_Enter:
+                if (osk.typedPhysically) osk.accepted()
+                else osk.press(osk.keyAt(osk.r, osk.c))
+                event.accepted = true
+                return
+            case Qt.Key_Escape:
+            case Qt.Key_Back:
+                osk.canceled(); event.accepted = true; return
+            case Qt.Key_Backspace:
+                if (sink.text === "") { osk.canceled(); event.accepted = true }
+                return // otherwise the text field deletes the character
+            }
+            // Everything else (letters, digits, punctuation, Shift, Space) is
+            // left to the text field.
         }
     }
 
