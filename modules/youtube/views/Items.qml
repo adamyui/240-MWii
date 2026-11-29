@@ -40,6 +40,7 @@ FocusScope {
         if (rec.signedIn || !subsStatus.ok && !plStatus.ok && !subsStatus.fileExists && !plStatus.fileExists) {
             var acct = []
             if (rec.signedIn) acct.push("Recommended")
+            acct.push("Search")
             if (subsStatus.ok) acct.push("Subscriptions", "Channels")
             if (plStatus.ok) acct.push("Playlists")
             if (youtubeBackend.getWatchLater().length > 0) acct.push("Watch Later")
@@ -69,7 +70,7 @@ FocusScope {
                              + "PLEASE SEE THE WIKI FOR DETAILS"
             return
         }
-        var list = []
+        var list = ["Search"]
         if (subsStatus.ok)
             list.push("Subscriptions", "Channels")
         if (plStatus.ok)
@@ -175,6 +176,8 @@ FocusScope {
             var state = { currentIndex: itemList.currentIndex }
             if (selected === "Recommended")
                 navigateTo("Subscriptions.qml", { mode: "recommended" }, state)
+            else if (selected === "Search")
+                navigateTo("Search.qml", {}, state)
             else if (selected === "Sign In")
                 navigateTo("SignIn.qml", {}, state)
             else if (selected === "Subscriptions")

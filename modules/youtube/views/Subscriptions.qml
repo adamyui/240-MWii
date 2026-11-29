@@ -21,6 +21,7 @@ FocusScope {
     property string channelName: navParams.channelName || ""
     property string playlistId: navParams.playlistId || ""
     property string playlistName: navParams.playlistName || ""
+    property string query: navParams.query || ""
 
     property var items: []
     property bool isLoading: false
@@ -94,7 +95,9 @@ FocusScope {
         } else {
             isLoading = true
             errorMessage = ""
-            if (mode === "recommended")
+            if (mode === "search")
+                youtubeBackend.search(query)
+            else if (mode === "recommended")
                 youtubeBackend.load_recommended()
             else if (mode === "feed")
                 youtubeBackend.load_subscriptions_feed()
@@ -107,6 +110,22 @@ FocusScope {
 
     Connections {
         target: youtubeBackend
+
+        function onSearchLoaded(searchedQuery, videos) {
+            if (itemsRoot.mode !== "search"
+                || searchedQuery !== itemsRoot.query.replace(/\s+/g, " ").trim())
+                return
+            itemsRoot.isLoading = false
+            itemsRoot.items = itemsRoot.filterShorts(videos)
+            itemsRoot.restoreListIndex()
+        }
+
+        function onSearchFailed(searchedQuery, msg) {
+            if (itemsRoot.mode !== "search")
+                return
+            itemsRoot.isLoading = false
+            itemsRoot.errorMessage = msg
+        }
 
         function onRecommendedLoaded(videos) {
             if (itemsRoot.mode !== "recommended")
@@ -166,7 +185,8 @@ FocusScope {
         anchors.leftMargin: root.sw * 0.125
         iconSource: moduleRoot.moduleIcon
         title: moduleRoot.moduleName
-        subtitle: itemsRoot.mode === "recommended" ? "Recommended"
+        subtitle: itemsRoot.mode === "search" ? "Search: " + itemsRoot.query
+                : itemsRoot.mode === "recommended" ? "Recommended"
                 : itemsRoot.mode === "feed" ? "Subscriptions"
                 : itemsRoot.mode === "watchlater" ? "Watch Later"
                 : itemsRoot.mode === "history" ? "History"
@@ -428,6 +448,37 @@ FocusScope {
                     anchors.horizontalCenter: parent.horizontalCenter
                 }
             }
+        }
+    }
+
+    // 240-MWii: pointer shortcut to Search from Recommended / search results.
+    Rectangle {
+        id: searchButton
+        visible: root.tilesUI && (itemsRoot.mode === "recommended" || itemsRoot.mode === "search")
+                 && !wlOverlayVisible
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.rightMargin: root.sw * 0.1
+        anchors.topMargin: root.sh * 0.115
+        width: searchLabel.implicitWidth + root.sw * 0.04
+        height: root.sh * 0.065
+        radius: height / 2
+        readonly property bool hovered: root.pointerHoverItem === searchButton
+        color: hovered ? root.accentColor : "transparent"
+        border.width: Math.max(2, root.sh * 0.005)
+        border.color: hovered ? root.accentColor : root.tertiaryColor
+        function pointerActivate() {
+            itemsRoot.navigateTo("Search.qml",
+                                 { navListState: { query: itemsRoot.mode === "search" ? itemsRoot.query : "" } },
+                                 { currentIndex: itemList.currentIndex })
+        }
+        Text {
+            id: searchLabel
+            anchors.centerIn: parent
+            text: "SEARCH"
+            color: searchButton.hovered ? root.surfaceColor : root.primaryColor
+            font.family: root.globalFont
+            font.pixelSize: root.sh * 0.0333333
         }
     }
 

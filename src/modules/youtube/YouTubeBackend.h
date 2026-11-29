@@ -83,6 +83,10 @@ public:
     Q_INVOKABLE QStringList ytdlPlaybackArgs() const;
     Q_INVOKABLE void        sign_out();            // settings action slot
 
+    // Search (yt-dlp "ytsearchN:"). Results arrive as searchLoaded(query, …);
+    // a new search replaces one still running.
+    Q_INVOKABLE void        search(const QString &query);
+
 signals:
     void subscriptionsFeedLoaded(const QVariant &videos);
     void channelsLoaded(const QVariant &channels);
@@ -92,6 +96,8 @@ signals:
     void errorOccurred(const QString &message);
     void recommendedLoaded(const QVariant &videos);
     void recommendedFailed(const QString &message);
+    void searchLoaded(const QString &query, const QVariant &videos);
+    void searchFailed(const QString &query, const QString &message);
 
 private:
     struct ChannelEntry {
@@ -147,6 +153,7 @@ private:
     QVariantList m_recVideos;
     qint64       m_recFetchedMs = 0;
     QProcess    *m_recProc = nullptr;   // in-flight fetch, or null
+    QProcess    *m_searchProc = nullptr; // in-flight search, or null
     QNetworkAccessManager m_nam;
 
     QHash<QString, ChannelEntry> m_channels;  // in-memory session cache
@@ -177,5 +184,6 @@ private:
     static constexpr int    kMaxConcurrentPlaylistFetches = 2;   // yt-dlp is heavy on the Pi
     static constexpr int    kPlaylistFetchTimeoutMs = 60000;
     static constexpr int    kMaxRecommendedItems = 60;
+    static constexpr int    kMaxSearchResults = 30;
     static constexpr int    kRecommendedTimeoutMs = 90000;  // yt-dlp start-up is slow on a Pi
 };

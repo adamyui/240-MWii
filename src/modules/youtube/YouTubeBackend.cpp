@@ -561,6 +561,35 @@ QVariantList YouTubeBackend::buildPlaylistList() const {
 // Recommended (240-MWii) — the signed-in home feed via yt-dlp ":ytrec".
 // ---------------------------------------------------------------------------
 
+// One JSON object per line from yt-dlp --flat-playlist --print, as printed by
+// the "%(.{id,title,channel,uploader,url})j" template, into the video map
+// shape every list view uses.
+static QVariantList parseFlatVideos(const QByteArray &output) {
+    QVariantList videos;
+    const QList<QByteArray> lines = output.split('\n');
+    for (const QByteArray &line : lines) {
+        const QJsonObject obj = QJsonDocument::fromJson(line.trimmed()).object();
+        const QString videoId = obj.value(QLatin1String("id")).toString();
+        if (videoId.isEmpty())
+            continue;
+        QString channel = obj.value(QLatin1String("channel")).toString();
+        if (channel.isEmpty())
+            channel = obj.value(QLatin1String("uploader")).toString();
+        QVariantMap v;
+        v["videoId"]     = videoId;
+        v["title"]       = obj.value(QLatin1String("title")).toString();
+        v["channelId"]   = QString();
+        v["channelName"] = channel;
+        v["publishedAt"] = QString();
+        v["publishedMs"] = qint64(0);
+        v["url"]         = watchUrlFor(videoId);
+        v["isShort"]     = obj.value(QLatin1String("url")).toString()
+                               .contains(QLatin1String("/shorts/"));
+        videos.append(v);
+    }
+    return videos;
+}
+
 QString YouTubeBackend::cookiesFilePath() const {
     return m_dataRoot + "/" + kCookiesFileName;
 }
@@ -634,28 +663,7 @@ void YouTubeBackend::load_recommended(bool forceRefresh) {
         m_recProc = nullptr;
         proc->deleteLater();
 
-        QVariantList videos;
-        const QList<QByteArray> lines = proc->readAllStandardOutput().split('\n');
-        for (const QByteArray &line : lines) {
-            const QJsonObject obj = QJsonDocument::fromJson(line.trimmed()).object();
-            const QString videoId = obj.value(QLatin1String("id")).toString();
-            if (videoId.isEmpty())
-                continue;
-            QString channel = obj.value(QLatin1String("channel")).toString();
-            if (channel.isEmpty())
-                channel = obj.value(QLatin1String("uploader")).toString();
-            QVariantMap v;
-            v["videoId"]     = videoId;
-            v["title"]       = obj.value(QLatin1String("title")).toString();
-            v["channelId"]   = QString();
-            v["channelName"] = channel;
-            v["publishedAt"] = QString();
-            v["publishedMs"] = qint64(0);
-            v["url"]         = watchUrlFor(videoId);
-            v["isShort"]     = obj.value(QLatin1String("url")).toString()
-                                   .contains(QLatin1String("/shorts/"));
-            videos.append(v);
-        }
+        const QVariantList videos = parseFlatVideos(proc->readAllStandardOutput());
 
         if (!videos.isEmpty()) {
             m_recVideos    = videos;
@@ -675,6 +683,68 @@ void YouTubeBackend::load_recommended(bool forceRefresh) {
                                                   "CHECK YOUR NETWORK CONNECTION AND THAT\n"
                                                   "YT-DLP IS INSTALLED AND UP TO DATE"));
         }
+    };
+    connect(proc, &QProcess::finished, this, finish);
+    connect(proc, &QProcess::errorOccurred, this,
+            [finish](QProcess::ProcessError processError) {
+                if (processError == QProcess::FailedToStart)
+                    finish();
+            });
+    QTimer::singleShot(kRecommendedTimeoutMs, proc, [proc]() { proc->kill(); });
+    proc->start(bin, args);
+}
+
+// ---------------------------------------------------------------------------
+// Search (240-MWii)
+// ---------------------------------------------------------------------------
+
+void YouTubeBackend::search(const QString &rawQuery) {
+    const QString query = rawQuery.simplified();
+    if (query.isEmpty()) {
+        emit searchFailed(rawQuery, QStringLiteral("TYPE SOMETHING TO SEARCH FOR"));
+        return;
+    }
+    const QString bin = ytdlp::locate(m_dataRoot);
+    if (bin.isEmpty()) {
+        emit searchFailed(query, QStringLiteral("YT-DLP NOT FOUND\nPLEASE SEE THE WIKI TO INSTALL IT"));
+        return;
+    }
+    // A newer search replaces one still running.
+    if (m_searchProc) {
+        QProcess *old = m_searchProc;
+        m_searchProc = nullptr;
+        old->disconnect(this);
+        old->kill();
+        old->deleteLater();
+    }
+
+    auto *proc = new QProcess(this);
+    m_searchProc = proc;
+    const QStringList args{
+        QStringLiteral("--flat-playlist"),
+        QStringLiteral("--no-warnings"),
+        QStringLiteral("--print"),
+        QStringLiteral("%(.{id,title,channel,uploader,url})j"),
+        QStringLiteral("--"),
+        // Passed as one argument, never through a shell.
+        QStringLiteral("ytsearch%1:%2").arg(kMaxSearchResults).arg(query),
+    };
+
+    auto finish = [this, proc, query]() {
+        if (m_searchProc != proc)
+            return; // replaced, or already handled
+        m_searchProc = nullptr;
+        proc->deleteLater();
+        const QVariantList videos = parseFlatVideos(proc->readAllStandardOutput());
+        if (!videos.isEmpty() || (proc->exitStatus() == QProcess::NormalExit && proc->exitCode() == 0)) {
+            emit searchLoaded(query, videos);
+            return;
+        }
+        qWarning("[YouTube] Search failed: %s",
+                 qPrintable(QString::fromUtf8(proc->readAllStandardError()).left(400)));
+        emit searchFailed(query, QStringLiteral("COULD NOT SEARCH YOUTUBE\n"
+                                                "CHECK YOUR NETWORK CONNECTION AND THAT\n"
+                                                "YT-DLP IS INSTALLED AND UP TO DATE"));
     };
     connect(proc, &QProcess::finished, this, finish);
     connect(proc, &QProcess::errorOccurred, this,
