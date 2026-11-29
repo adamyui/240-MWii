@@ -73,6 +73,14 @@ Window {
             "surface": "#121212",
             "accent": "#FFFFFF"
         },
+        // 240-MWii: black screen, light-blue neon text, icons and borders.
+        "Neon Blue": {
+            "primary": "#8FF4FF",
+            "secondary": "#4FC8F0",
+            "tertiary": "#1E7FB0",
+            "surface": "#000000",
+            "accent": "#00D9FF"
+        },
         "SMPTE ECR 1-1978": {  // 75% max 0xFF == 0xBF, 40% max 0xFF == 0x66, 7.5% max 0xFF == 0x13; 75/7.5 targets per https://en.wikipedia.org/wiki/SMPTE_color_bars#Analog_NTSC - mixed with 40% in "off channels" to both wash out and improve contrast
             "primary": "#BFBFBF",
             "secondary": "#66BF66",

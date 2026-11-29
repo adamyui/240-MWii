@@ -41,7 +41,7 @@ FocusScope {
         var items = []
 
         // APPLICATION section
-        var colorOpts = ["Video 1","Late Night","Synthwave","Terminal","T-120","Amber","Kinescope","SMPTE ECR 1-1978"]
+        var colorOpts = ["Video 1","Late Night","Synthwave","Terminal","T-120","Amber","Kinescope","Neon Blue","SMPTE ECR 1-1978"]
         // Adding a new approach to add multiple custom themes at once
         var cThemes = appCore.getCustomColorSchemes()
         if (Object.keys(cThemes).length > 0) {
@@ -323,6 +323,13 @@ FocusScope {
 
         Keys.onReturnPressed: {
             var row = settingsItems[currentIndex]
+            // 240-MWii: Color Scheme opens the visual theme picker.
+            if (row && row.key === "color_scheme" && root.tilesUI) {
+                settingsRoot.navigateTo("views/ThemePicker.qml",
+                                        { themes: row.options, current: row.value },
+                                        { currentIndex: settingsList.currentIndex })
+                return
+            }
             // Select also steps a list_single forward, so a pointer click
             // (which only sends Select) can change options.
             if (row && row.type === "list_single") {

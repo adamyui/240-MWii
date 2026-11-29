@@ -29,6 +29,11 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   - Menus with no artwork (categories, genres, folders) use large text tiles.
   - Images are resized by the Plex server before download, so the Pi only
     loads small, tile-sized pictures.
+- **Theme picker.** In the 240-MWii interface, *Settings > Color Scheme*
+  opens a grid of theme previews. Moving over one previews it on the whole
+  screen, Select applies it, and Back keeps your old theme.
+- **Neon Blue theme:** black background with light-blue neon text, icons and
+  borders.
 - **Settings > Interface** switches between **240-MWII** (pointer and tiles)
   and **ORIGINAL** (no pointer, the classic text menu). In settings,
   clicking an option steps through its values.
