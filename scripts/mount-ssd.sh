@@ -65,8 +65,15 @@ if [ -z "$UUID" ] || [ -z "$FSTYPE" ]; then
     exit 1
 fi
 
-# nofail + a short timeout: if the SSD is unplugged the Pi still boots.
-OPTS="defaults,nofail,x-systemd.device-timeout=10s"
+# Hot-swap friendly:
+#   x-systemd.automount         mounts the SSD the moment anything uses
+#                               /mnt/ssd (RetroArch browsing ROMs, a tile
+#                               starting), including after it's plugged back in
+#   x-systemd.idle-timeout=60   unmounts it after 60 s unused, so pulling it
+#                               when idle is safe
+#   nofail + device-timeout     the Pi boots fine with the SSD unplugged, and a
+#                               look in /mnt/ssd gives up after 10 s
+OPTS="defaults,nofail,x-systemd.automount,x-systemd.idle-timeout=60,x-systemd.device-timeout=10s"
 PASS=0
 case "$FSTYPE" in
     exfat|vfat)
@@ -79,23 +86,42 @@ case "$FSTYPE" in
         exit 1 ;;
 esac
 
+LINE="UUID=$UUID  $MOUNT  $FSTYPE  $OPTS  0  $PASS"
 sudo mkdir -p "$MOUNT"
-if grep -q "UUID=$UUID" /etc/fstab; then
-    echo "$DEV is already in /etc/fstab."
+sudo cp /etc/fstab /etc/fstab.bak-240mwii
+if grep -q "^UUID=$UUID[[:space:]]" /etc/fstab; then
+    # Already set up (e.g. by an older version of this script): replace the
+    # line so it gets the hot-swap options.
+    sudo sed -i "s|^UUID=$UUID[[:space:]].*|$LINE|" /etc/fstab
+    echo "Updated the existing /etc/fstab entry (backup: /etc/fstab.bak-240mwii)."
 else
-    sudo cp /etc/fstab /etc/fstab.bak-240mwii
-    echo "UUID=$UUID  $MOUNT  $FSTYPE  $OPTS  0  $PASS" | sudo tee -a /etc/fstab >/dev/null
+    echo "$LINE" | sudo tee -a /etc/fstab >/dev/null
     echo "Added to /etc/fstab (backup: /etc/fstab.bak-240mwii)."
 fi
-sudo systemctl daemon-reload
-mountpoint -q "$MOUNT" || sudo mount "$MOUNT"
 
+# Switch over now without a reboot: drop a plain mount from before, then let
+# systemd's automount own the folder.
+if mountpoint -q "$MOUNT"; then
+    sudo umount "$MOUNT" || {
+        echo "Could not unmount $MOUNT (something is using it). Quit RetroArch and"
+        echo "run this again, or just reboot: the new settings apply at boot."
+        exit 1
+    }
+fi
+sudo systemctl daemon-reload
+AUTOMOUNT_UNIT="$(systemd-escape -p --suffix=automount "$MOUNT")"
+sudo systemctl restart "$AUTOMOUNT_UNIT"
+
+ls "$MOUNT" >/dev/null   # first use mounts it
 if [ "$PASS" = 2 ]; then
     sudo chown "$(id -un):" "$MOUNT"
 fi
 mkdir -p "$MOUNT/roms"
 
 echo
-echo "SSD mounted at $MOUNT. ROMs go in $MOUNT/roms."
+echo "SSD ready at $MOUNT. ROMs go in $MOUNT/roms."
+echo "It mounts by itself when used and unmounts after 60 s idle:"
+echo "  • to unplug: quit RetroArch, wait a minute, then pull it"
+echo "  • to plug back in: just plug it in"
 echo "Point RetroArch at it with:"
 echo "  bash scripts/setup-retroarch.sh $MOUNT/roms"

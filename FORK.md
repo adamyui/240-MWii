@@ -194,8 +194,15 @@ Yes, this works well, and it's faster and more durable than the SD card.
    bash scripts/setup-retroarch.sh /mnt/ssd/roms
    ```
 
-`mount-ssd.sh` never formats anything. It mounts with `nofail`, so the Pi
-still boots if the SSD is unplugged. Most 2.5" SATA SSDs run fine from the
+`mount-ssd.sh` never formats anything. The SSD is **hot-swappable**:
+- it mounts by itself when something uses it (RetroArch, the 240p tile),
+  including right after you plug it in;
+- it unmounts by itself after 60 seconds unused. To unplug it, quit
+  RetroArch, wait a minute, then pull it out;
+- the Pi boots fine without it.
+
+Already ran an older `mount-ssd.sh`? Run it again with the same partition
+to switch to hot-swap mode. Most 2.5" SATA SSDs run fine from the
 Pi 4's USB power with the official 3 A supply. If the drive disconnects
 under load, use a powered USB hub or a different adapter.
 
