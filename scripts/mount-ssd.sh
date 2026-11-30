@@ -32,16 +32,36 @@ fi
 case "$DEV" in
     /dev/mmcblk*) echo "Error: $DEV is the SD card the Pi boots from."; exit 1 ;;
 esac
-if [ "$(lsblk -no TYPE "$DEV")" != "part" ]; then
-    echo "Error: $DEV is a whole disk. Use one of its partitions (e.g. ${DEV}1)."
+UUID=$(sudo blkid -s UUID -o value "$DEV" || true)
+FSTYPE=$(sudo blkid -s TYPE -o value "$DEV" || true)
+
+# A whole disk is fine only when Windows formatted it without a partition
+# table (the filesystem then sits on the disk itself).
+if [ "$(lsblk -dno TYPE "$DEV")" != "part" ] && [ -z "$FSTYPE" ]; then
+    echo "Error: $DEV is a whole disk. Use the partition that holds your files:"
+    lsblk -o NAME,SIZE,FSTYPE,LABEL "$DEV"
     exit 1
 fi
 
-UUID=$(sudo blkid -s UUID -o value "$DEV" || true)
-FSTYPE=$(sudo blkid -s TYPE -o value "$DEV" || true)
 if [ -z "$UUID" ] || [ -z "$FSTYPE" ]; then
-    echo "Error: $DEV has no filesystem yet. Format it first (exFAT is easiest:"
-    echo "do it on your Windows PC, then copy your ROMs onto it)."
+    echo "Error: $DEV has no filesystem."
+    # Windows puts a small hidden "Microsoft reserved" partition first on GPT
+    # disks, so the data is usually on the next partition. Point at it.
+    PARENT=$(lsblk -no PKNAME "$DEV" | head -n1)
+    if [ -n "$PARENT" ]; then
+        echo "Partitions on /dev/$PARENT:"
+        lsblk -o NAME,SIZE,FSTYPE,LABEL "/dev/$PARENT"
+        CANDIDATE=$(lsblk -lnpo NAME,FSTYPE "/dev/$PARENT" \
+                    | awk '$2=="exfat"||$2=="vfat"||$2=="ext4"{print $1; exit}')
+        if [ -n "$CANDIDATE" ]; then
+            echo
+            echo "Your files are probably on $CANDIDATE. Run:"
+            echo "  bash $0 $CANDIDATE"
+            exit 1
+        fi
+    fi
+    echo "If none shows a filesystem, format the drive (exFAT is easiest: do it"
+    echo "on your Windows PC, then copy your ROMs onto it)."
     exit 1
 fi
 
