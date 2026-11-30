@@ -136,3 +136,65 @@ Notes:
 - *Settings → YouTube → Sign Out* deletes the file from the Pi.
 - Keep yt-dlp up to date (see the YouTube wiki). Old versions often stop
   working with YouTube.
+
+## RetroArch (games)
+
+RetroArch runs as a home-screen tile. 240-MP hands it the screen, and you
+come back when you quit RetroArch. It's launched through 240-MP's Scripts
+module in takeover mode.
+
+### Install
+
+```bash
+cd ~/240-MWii && git pull && bash scripts/install-from-source.sh
+bash scripts/setup-retroarch.sh              # ROMs in ~/roms
+#   or, with an SSD (see below):
+bash scripts/setup-retroarch.sh /mnt/ssd/roms
+```
+
+This installs RetroArch and Debian's emulator cores (NES, SNES, Game Boy,
+GBA, Genesis/Master System/Game Gear, PC Engine, PlayStation, and N64/DS,
+which are slow on a Pi 4). It also creates one ROM folder per system and
+adds the RetroArch tile. Reboot once afterwards so controller access
+applies.
+
+### Using it
+
+- **Start + Select** opens RetroArch's menu during a game.
+- **Load Content → Start Directory** browses your ROM folders.
+- **Main Menu → Quit RetroArch** returns to 240-MP.
+- PlayStation games need BIOS files (e.g. `scph5501.bin`) in
+  `~/.config/retroarch/system`.
+
+### Where ROMs go
+
+One folder per system: `~/roms/snes`, `~/roms/gba`, and so on. With an
+SSD, use `/mnt/ssd/roms/...`. Only use games you own.
+
+To copy ROMs from Windows over the network (PowerShell, using your Pi's
+username and IP):
+
+```powershell
+scp -r "C:\path\to\snes\*" youruser@192.168.1.16:roms/snes/
+```
+
+### SSD on a USB-SATA adapter
+
+Yes, this works well, and it's faster and more durable than the SD card.
+
+1. Plug the adapter into a **blue USB 3 port**.
+2. The easiest route: format the SSD as **exFAT** on your Windows PC and
+   copy your ROMs into `roms\<system>` folders. Then plug it into the Pi.
+3. On the Pi:
+
+   ```bash
+   cd ~/240-MWii
+   bash scripts/mount-ssd.sh              # lists drives, find your SSD (e.g. sda1)
+   bash scripts/mount-ssd.sh /dev/sda1    # mounts it at /mnt/ssd on every boot
+   bash scripts/setup-retroarch.sh /mnt/ssd/roms
+   ```
+
+`mount-ssd.sh` never formats anything. It mounts with `nofail`, so the Pi
+still boots if the SSD is unplugged. Most 2.5" SATA SSDs run fine from the
+Pi 4's USB power with the official 3 A supply. If the drive disconnects
+under load, use a powered USB hub or a different adapter.

@@ -1,0 +1,16 @@
+# 240-MP script metadata for retroarch.sh (installed by setup-retroarch.sh)
+# Whole-line comments only. Unknown keys are ignored.
+
+# Row label / home tile name.
+name = RetroArch
+
+# RetroArch gets the whole screen; 240-MP comes back when it quits.
+mode = takeover
+
+# Show on the home screen.
+favorite = yes
+
+confirm = no
+args =
+wait = pgroup
+tty = no

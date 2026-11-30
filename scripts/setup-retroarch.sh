@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# ──────────────────────────────────────────────────────────────────────────────
+# Install RetroArch for 240-MWii and put it on the home screen.
+#
+#   • installs RetroArch and the emulator cores Debian packages
+#   • creates ROM folders (one per system)
+#   • configures RetroArch for a headless Pi (KMS video, udev input) with the
+#     ROM folder as its file browser start, and Start+Select for its menu
+#   • installs the launcher into 240-MP's Scripts folder as a home-screen tile
+#     and enables the Scripts module
+#
+# Usage (on the Pi, from the 240-MWii folder):
+#   bash scripts/setup-retroarch.sh                 # ROMs in ~/roms
+#   bash scripts/setup-retroarch.sh /mnt/ssd/roms   # ROMs on an SSD
+# Safe to run again (e.g. to point at a different ROM folder).
+# ──────────────────────────────────────────────────────────────────────────────
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+ROMS_DIR="${1:-$HOME/roms}"
+DATA_DIR="${DATA_ROOT:-${XDG_DATA_HOME:-$HOME/.local/share}/240-MP}"
+SCRIPTS_DIR="$DATA_DIR/user_scripts"
+CONFIG="$DATA_DIR/config.json"
+RA_CFG="$HOME/.config/retroarch/retroarch.cfg"
+
+# ── RetroArch + cores ─────────────────────────────────────────────────────────
+echo "Installing RetroArch..."
+sudo apt-get update -qq
+sudo apt-get install -y retroarch
+
+# Cores Debian packages for common systems. Each is installed only if this
+# Debian release has it, so a missing one never stops the script.
+CORES=(
+    libretro-core-info
+    libretro-nestopia          # NES
+    libretro-snes9x            # SNES
+    libretro-gambatte          # Game Boy / Color
+    libretro-mgba              # Game Boy Advance
+    libretro-genesisplusgx     # Genesis / Mega Drive, Master System, Game Gear
+    libretro-beetle-pce-fast   # PC Engine / TurboGrafx-16
+    libretro-beetle-psx        # PlayStation (needs BIOS files)
+    libretro-mupen64plus       # Nintendo 64 (heavy on a Pi 4)
+    libretro-desmume           # Nintendo DS (heavy on a Pi 4)
+)
+AVAILABLE=()
+for c in "${CORES[@]}"; do
+    if apt-cache show "$c" >/dev/null 2>&1; then AVAILABLE+=("$c"); fi
+done
+if [ ${#AVAILABLE[@]} -gt 0 ]; then
+    sudo apt-get install -y "${AVAILABLE[@]}"
+fi
+echo "Emulator cores installed: ${AVAILABLE[*]:-none}"
+
+# RetroArch reads controllers and keyboards straight from /dev/input.
+sudo usermod -aG input "$(id -un)"
+
+# ── ROM folders ───────────────────────────────────────────────────────────────
+SYSTEMS=(nes snes gb gbc gba genesis mastersystem gamegear pce psx n64 nds)
+if ! mkdir -p "$ROMS_DIR" 2>/dev/null; then
+    sudo mkdir -p "$ROMS_DIR"
+    sudo chown "$(id -un):" "$ROMS_DIR"
+fi
+for s in "${SYSTEMS[@]}"; do mkdir -p "$ROMS_DIR/$s"; done
+mkdir -p "$HOME/.config/retroarch/system"   # BIOS files go here
+echo "ROM folders ready in $ROMS_DIR"
+
+# ── RetroArch settings ────────────────────────────────────────────────────────
+mkdir -p "$(dirname "$RA_CFG")"
+if [ ! -f "$RA_CFG" ] && [ -f /etc/retroarch.cfg ]; then
+    cp /etc/retroarch.cfg "$RA_CFG"   # start from Debian's defaults
+fi
+touch "$RA_CFG"
+
+set_key() {   # set_key KEY VALUE — replace or append  KEY = "VALUE"
+    local key="$1" value="$2"
+    if grep -q "^${key}[[:space:]]*=" "$RA_CFG"; then
+        sed -i "s|^${key}[[:space:]]*=.*|${key} = \"${value}\"|" "$RA_CFG"
+    else
+        printf '%s = "%s"\n' "$key" "$value" >> "$RA_CFG"
+    fi
+}
+
+CORE_SO=$(find /usr/lib -name '*_libretro.so' -print -quit 2>/dev/null || true)
+[ -n "$CORE_SO" ] && set_key libretro_directory "$(dirname "$CORE_SO")"
+[ -d /usr/share/libretro/info ] && set_key libretro_info_path /usr/share/libretro/info
+
+set_key video_driver gl
+set_key video_context_driver kms      # no desktop: draw straight to the screen
+set_key video_fullscreen true
+set_key input_driver udev
+set_key input_joypad_driver udev
+set_key menu_driver rgui              # low-res menu that suits a CRT
+set_key rgui_browser_directory "$ROMS_DIR"
+set_key system_directory "$HOME/.config/retroarch/system"
+set_key input_menu_toggle_gamepad_combo 4   # Start + Select opens the menu
+set_key config_save_on_exit true
+
+# ── Home-screen tile ──────────────────────────────────────────────────────────
+mkdir -p "$SCRIPTS_DIR"
+cp scripts/retroarch/retroarch.sh  "$SCRIPTS_DIR/retroarch.sh"
+cp scripts/retroarch/retroarch.txt "$SCRIPTS_DIR/retroarch.txt"
+cp scripts/retroarch/retroarch.svg "$SCRIPTS_DIR/retroarch.svg"
+chmod +x "$SCRIPTS_DIR/retroarch.sh"
+
+# Enable the Scripts module (the home screen re-reads this when you return to it).
+python3 - "$CONFIG" <<'PY'
+import json, os, sys
+path = sys.argv[1]
+try:
+    cfg = json.load(open(path))
+except FileNotFoundError:
+    cfg = {}
+cfg.setdefault("modules", {}).setdefault("com.240mp.scripts", {})["enabled"] = True
+tmp = path + ".tmp"
+with open(tmp, "w") as f:
+    json.dump(cfg, f, indent=4)
+os.replace(tmp, path)
+PY
+
+echo
+echo "Done. RetroArch is on the 240-MP home screen."
+echo "  • Put ROMs in: $ROMS_DIR/<system>   (e.g. $ROMS_DIR/snes)"
+echo "  • PlayStation BIOS files go in: $HOME/.config/retroarch/system"
+echo "  • In RetroArch: Load Content → Start Directory picks a game;"
+echo "    Start + Select opens the menu; Main Menu → Quit RetroArch returns to 240-MP."
+echo "  • Log out and back in (or reboot) once so the 'input' group applies."

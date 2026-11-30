@@ -6,6 +6,7 @@
 #include <QFileInfoList>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QUrl>
 #include <QDebug>
 
 static const char *kModuleId       = "com.240mp.scripts";
@@ -304,6 +305,19 @@ QVariantList ScriptsBackend::get_menu_entries() {
         QVariantMap row;
         row["name"]   = e.meta.name;
         row["params"] = params;
+        // 240-MWii: an image beside the script with the same name
+        // (retroarch.sh → retroarch.svg / retroarch.png) becomes its home tile
+        // icon; otherwise AppCore falls back to the Scripts module icon.
+        const QFileInfo scriptInfo(e.path);
+        for (const char *ext : {"svg", "png"}) {
+            const QString img = scriptInfo.absolutePath() + QLatin1Char('/')
+                              + scriptInfo.completeBaseName() + QLatin1Char('.')
+                              + QLatin1String(ext);
+            if (QFile::exists(img)) {
+                row["icon"] = QUrl::fromLocalFile(img).toString();
+                break;
+            }
+        }
         rows.append(row);
     }
     return rows;
