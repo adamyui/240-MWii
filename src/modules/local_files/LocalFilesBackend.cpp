@@ -5,6 +5,9 @@
 #include <QVariantMap>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
+#include <QSet>
+#include <QUrl>
 
 // supported image types
 static const QStringList kImageExts = {
@@ -182,6 +185,58 @@ void LocalFilesBackend::onSettingChanged(const QString &moduleId, const QString 
         setMediaRoot(value.toString());
 }
 
+// ── Artwork for the tile UI (240-MWii) ─────────────────────────────────────────
+// Kodi / tinyMediaManager file names, so artwork those tools download works:
+//   folder art   poster.jpg, folder.jpg, cover.jpg (in the folder)
+//   season art   season01-poster.jpg / season-specials-poster.jpg (in the show)
+//   video art    <video>-thumb.jpg, <video>.jpg, <video>-poster.jpg
+//                (make-thumbnails.sh writes <video>-thumb.jpg)
+// Artwork files are hidden from the listing so they don't show up as photos.
+static const QStringList kArtExts = { "jpg", "jpeg", "png" };
+static const QStringList kFolderArt = { "poster", "folder", "cover" };
+
+static QString findArt(const QDir &dir, const QStringList &stems) {
+    for (const QString &stem : stems)
+        for (const QString &ext : kArtExts) {
+            const QString p = dir.absoluteFilePath(stem + QLatin1Char('.') + ext);
+            if (QFileInfo::exists(p)) return p;
+        }
+    return QString();
+}
+
+static QString artUrl(const QString &path) {
+    return path.isEmpty() ? QString() : QUrl::fromLocalFile(path).toString();
+}
+
+// Season folders ("Season 1", "Season 01", "S01", "Specials") can take their
+// art from the show folder, Kodi style.
+static QString seasonArt(const QDir &showDir, const QString &folderName) {
+    static const QRegularExpression re(QStringLiteral("^(?:season|s)\\s*0*(\\d+)$"),
+                                       QRegularExpression::CaseInsensitiveOption);
+    const auto m = re.match(folderName.trimmed());
+    if (m.hasMatch()) {
+        const int n = m.captured(1).toInt();
+        return findArt(showDir, { QStringLiteral("season%1-poster").arg(n, 2, 10, QLatin1Char('0')) });
+    }
+    if (folderName.compare(QLatin1String("specials"), Qt::CaseInsensitive) == 0)
+        return findArt(showDir, { QStringLiteral("season-specials-poster") });
+    return QString();
+}
+
+static bool isArtworkFile(const QString &fileName, const QSet<QString> &videoStems) {
+    const QFileInfo fi(fileName);
+    if (!kArtExts.contains(fi.suffix().toLower())) return false;
+    const QString stem = fi.completeBaseName().toLower();
+    static const QStringList named = { "poster", "folder", "cover", "fanart", "banner",
+                                       "landscape", "logo", "clearlogo", "clearart", "disc" };
+    if (named.contains(stem)) return true;
+    for (const char *suffix : { "-thumb", "-poster", "-fanart", "-landscape", "-banner" })
+        if (stem.endsWith(QLatin1String(suffix))) return true;
+    static const QRegularExpression season(QStringLiteral("^season(\\d+|-specials|-all)-(poster|banner|fanart|landscape)$"));
+    if (season.match(stem).hasMatch()) return true;
+    return videoStems.contains(stem);   // "<video>.jpg" beside its video
+}
+
 QVariantList LocalFilesBackend::getItems(const QString &path) {
     QVariantList result;
     QDir dir(path);
@@ -217,15 +272,48 @@ QVariantList LocalFilesBackend::getItems(const QString &path) {
         item["name"]     = name;
         item["path"]     = dir.absoluteFilePath(name);
         item["isFolder"] = true;
+        QString art = findArt(QDir(dir.absoluteFilePath(name)), kFolderArt);
+        if (art.isEmpty()) art = seasonArt(dir, name);
+        item["thumb"]     = artUrl(art);
+        item["thumbKind"] = QStringLiteral("poster");
         result.append(item);
     }
 
-    for (const QString &name : dir.entryList(QDir::Files, QDir::Name)) {
-        if (!kMediaExts.contains(QFileInfo(name).suffix().toLower())) continue;
+    const QStringList files = dir.entryList(QDir::Files, QDir::Name);
+    QSet<QString> videoStems;
+    for (const QString &name : files) {
+        const QFileInfo fi(name);
+        const QString ext = fi.suffix().toLower();
+        if (kMediaExts.contains(ext) && !kImageExts.contains(ext) && !kPlaylistExts.contains(ext))
+            videoStems.insert(fi.completeBaseName().toLower());
+    }
+    // A folder holding one video is a movie folder: its poster stands in for
+    // the video's own art.
+    const QString folderPoster = videoStems.size() == 1 ? findArt(dir, kFolderArt) : QString();
+
+    for (const QString &name : files) {
+        const QString ext = QFileInfo(name).suffix().toLower();
+        if (!kMediaExts.contains(ext)) continue;
+        if (isArtworkFile(name, videoStems)) continue;
         QVariantMap item;
         item["name"]     = name;
         item["path"]     = dir.absoluteFilePath(name);
         item["isFolder"] = false;
+        if (kImageExts.contains(ext)) {
+            item["thumb"]     = artUrl(dir.absoluteFilePath(name));   // a photo is its own tile
+            item["thumbKind"] = QStringLiteral("still");
+        } else if (!kPlaylistExts.contains(ext)) {
+            const QString stem = QFileInfo(name).completeBaseName();
+            QString art = findArt(dir, { stem + QStringLiteral("-thumb"), stem });
+            QString kind = QStringLiteral("still");
+            if (art.isEmpty()) {
+                art = findArt(dir, { stem + QStringLiteral("-poster") });
+                if (art.isEmpty()) art = folderPoster;
+                kind = QStringLiteral("poster");
+            }
+            item["thumb"]     = artUrl(art);
+            item["thumbKind"] = kind;
+        }
         result.append(item);
     }
     return result;

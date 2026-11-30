@@ -229,3 +229,63 @@ The emulator is chosen from the file extension.
 
 The Pi's composite output is currently interlaced 480i, so the suite tests
 that signal, not true 240p.
+
+## Movies and shows in Local Files (SSD)
+
+### Point Local Files at the SSD
+
+On the TV, open **Settings → Local Files → Media Directory**, browse to
+`/mnt/ssd/media` and select it. The change applies straight away.
+
+### How to organize
+
+Local Files shows your folders exactly as they are, so the layout is the
+menu:
+
+```
+media/
+├── Movies/
+│   ├── The Matrix (1999)/
+│   │   ├── The Matrix (1999).mkv
+│   │   └── poster.jpg                ← movie poster (optional)
+│   └── Heat (1995)/
+│       └── Heat (1995).mp4
+└── TV Shows/
+    └── Twin Peaks/
+        ├── poster.jpg                ← show poster
+        ├── season01-poster.jpg       ← season poster (or poster.jpg inside the season folder)
+        └── Season 01/
+            ├── Twin Peaks - S01E01 - Pilot.mkv
+            └── Twin Peaks - S01E01 - Pilot-thumb.jpg   ← episode still
+```
+
+- Give each movie its own folder, so its poster sits beside it.
+- Name season folders `Season 01`, `Season 02`, and so on. Episodes sort
+  correctly when their names include `S01E01`.
+
+### Thumbnails
+
+In 240-MWii, folders and videos show as tiles using artwork found beside
+them:
+
+| Tile | Artwork file (jpg or png) |
+|---|---|
+| Movie / show / any folder | `poster.jpg`, `folder.jpg` or `cover.jpg` inside it |
+| Season folder | `season01-poster.jpg` in the show folder, or `poster.jpg` inside the season folder |
+| Video | `<video name>-thumb.jpg`, `<video name>.jpg` or `<video name>-poster.jpg` |
+
+These are the names Kodi and **tinyMediaManager** use. tinyMediaManager is
+a free Windows app that downloads posters and episode stills for your
+library automatically: point it at the SSD on your PC and let it
+"scrape". Artwork files are hidden from the Local Files menu.
+
+For anything without artwork, the Pi can grab a frame from each video:
+
+```bash
+cd ~/240-MWii && bash scripts/make-thumbnails.sh          # whole /mnt/ssd/media
+bash scripts/make-thumbnails.sh "/mnt/ssd/media/TV Shows"  # or one folder
+```
+
+It saves `<video>-thumb.jpg` beside each video that has no artwork, and
+skips movies with a poster. Run it again after adding files: only new
+videos are processed. Install ffmpeg once if asked.
