@@ -55,7 +55,7 @@ echo "Emulator cores installed: ${AVAILABLE[*]:-none}"
 sudo usermod -aG input "$(id -un)"
 
 # ── ROM folders ───────────────────────────────────────────────────────────────
-SYSTEMS=(nes snes gb gbc gba genesis mastersystem gamegear pce psx n64 nds)
+SYSTEMS=(nes snes gb gbc gba genesis mastersystem gamegear pce psx n64 nds 240p)
 if ! mkdir -p "$ROMS_DIR" 2>/dev/null; then
     sudo mkdir -p "$ROMS_DIR"
     sudo chown "$(id -un):" "$ROMS_DIR"
@@ -101,6 +101,11 @@ cp scripts/retroarch/retroarch.sh  "$SCRIPTS_DIR/retroarch.sh"
 cp scripts/retroarch/retroarch.txt "$SCRIPTS_DIR/retroarch.txt"
 cp scripts/retroarch/retroarch.svg "$SCRIPTS_DIR/retroarch.svg"
 chmod +x "$SCRIPTS_DIR/retroarch.sh"
+# 240p Test Suite tile: launches the suite ROM from $ROMS_DIR/240p directly.
+cp scripts/retroarch/240p-test-suite.sh  "$SCRIPTS_DIR/240p-test-suite.sh"
+cp scripts/retroarch/240p-test-suite.txt "$SCRIPTS_DIR/240p-test-suite.txt"
+cp scripts/retroarch/240p-test-suite.svg "$SCRIPTS_DIR/240p-test-suite.svg"
+chmod +x "$SCRIPTS_DIR/240p-test-suite.sh"
 
 # Enable the Scripts module (the home screen re-reads this when you return to it).
 python3 - "$CONFIG" <<'PY'
@@ -121,6 +126,8 @@ echo
 echo "Done. RetroArch is on the 240-MP home screen."
 echo "  • Put ROMs in: $ROMS_DIR/<system>   (e.g. $ROMS_DIR/snes)"
 echo "  • PlayStation BIOS files go in: $HOME/.config/retroarch/system"
+echo "  • 240p Test Suite: put its ROM (e.g. the Genesis .bin) in $ROMS_DIR/240p"
+echo "    (download: https://artemiourbina.itch.io/240p-test-suite)"
 echo "  • In RetroArch: Load Content → Start Directory picks a game;"
 echo "    Start + Select opens the menu; Main Menu → Quit RetroArch returns to 240-MP."
 echo "  • Log out and back in (or reboot) once so the 'input' group applies."

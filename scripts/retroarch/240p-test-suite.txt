@@ -1,0 +1,10 @@
+# 240-MP script metadata for 240p-test-suite.sh (installed by setup-retroarch.sh)
+# Whole-line comments only. Unknown keys are ignored.
+
+name = 240p Test Suite
+mode = takeover
+favorite = yes
+confirm = no
+args =
+wait = pgroup
+tty = no

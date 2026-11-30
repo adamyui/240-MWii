@@ -198,3 +198,27 @@ Yes, this works well, and it's faster and more durable than the SD card.
 still boots if the SSD is unplugged. Most 2.5" SATA SSDs run fine from the
 Pi 4's USB power with the official 3 A supply. If the drive disconnects
 under load, use a powered USB hub or a different adapter.
+
+### 240p Test Suite
+
+[Artemio Urbina's 240p Test Suite](https://artemiourbina.itch.io/240p-test-suite)
+(free, GPL-2.0) gets its own home tile. Selecting it starts the suite
+directly in RetroArch.
+
+1. Download it from the itch.io page above on your PC. The **Genesis/Mega
+   Drive** version is the easiest choice. Unzip it to get the ROM (`.bin`).
+2. Copy the ROM into the `240p` ROM folder (`~/roms/240p` or
+   `/mnt/ssd/roms/240p`):
+
+   ```powershell
+   scp "$HOME\Downloads\240pSuite.bin" youruser@192.168.1.16:roms/240p/
+   ```
+
+3. Re-run `bash scripts/setup-retroarch.sh [your ROM folder]` once to add the
+   tile.
+
+The SNES (`.sfc`), NES (`.nes`) and PC Engine (`.pce`) versions work too.
+The emulator is chosen from the file extension.
+
+The Pi's composite output is currently interlaced 480i, so the suite tests
+that signal, not true 240p.

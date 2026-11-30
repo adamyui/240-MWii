@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Test-pattern icon for the 240p Test Suite home tile: a screen frame with
+     colour-bar steps and a crosshatch. Single colour; the app recolours it. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 72" width="96px" height="72px">
+  <path fill="#ffffff" fill-rule="evenodd" d="
+    M2 2 H94 V70 H2 Z
+    M8 8 H88 V64 H8 Z"/>
+  <path fill="#ffffff" d="
+    M12 12 h8 v28 h-8 Z
+    M22 16 h8 v24 h-8 Z
+    M32 20 h8 v20 h-8 Z
+    M42 24 h8 v16 h-8 Z
+    M52 28 h8 v12 h-8 Z
+    M62 32 h8 v8 h-8 Z
+    M72 36 h12 v4 h-12 Z
+    M12 46 h72 v2 h-72 Z
+    M12 54 h72 v2 h-72 Z
+    M12 44 h2 v16 h-2 Z
+    M30 44 h2 v16 h-2 Z
+    M48 44 h2 v16 h-2 Z
+    M66 44 h2 v16 h-2 Z
+    M82 44 h2 v16 h-2 Z"/>
+</svg>
