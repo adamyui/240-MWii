@@ -231,6 +231,11 @@ void InputManager::loadDefaultMapping() {
     m_buttonMap[SDL_CONTROLLER_BUTTON_B]             = Action::Back;
     m_buttonMap[SDL_CONTROLLER_BUTTON_BACK]          = Action::Back;
     m_buttonMap[SDL_CONTROLLER_BUTTON_START]         = Action::PlayPause;
+    // SDL names face buttons by position (Xbox layout), but Nintendo-style pads
+    // (8BitDo, Switch) print X/Y the other way round, so both top-left face
+    // buttons mean Move: "press X" works whatever the pad says.
+    m_buttonMap[SDL_CONTROLLER_BUTTON_X]             = Action::Move;
+    m_buttonMap[SDL_CONTROLLER_BUTTON_Y]             = Action::Move;
     m_buttonMap[SDL_CONTROLLER_BUTTON_LEFTSHOULDER]  = Action::Left;
     m_buttonMap[SDL_CONTROLLER_BUTTON_RIGHTSHOULDER] = Action::Right;
     m_axisMap[SDL_CONTROLLER_AXIS_LEFTX] = { Action::Left, Action::Right };
@@ -246,6 +251,7 @@ InputManager::Action InputManager::actionFromString(const QString &name, bool *o
     if (name == "select")     return Action::Select;
     if (name == "back")       return Action::Back;
     if (name == "play_pause" || name == "playpause") return Action::PlayPause;
+    if (name == "move")       return Action::Move;
     if (name == "none")       return Action::None;
     *ok = false;
     return Action::None;
@@ -677,10 +683,13 @@ void InputManager::releaseAction(Action a) {
 // When mpv isn't running either, sendKey is a no-op, so background presses
 // while the user is in another app do nothing — same as keyboard.
 void InputManager::deliverPress(Action a, bool autoRepeat) {
-    if (windowActive())
+    if (windowActive()) {
         postKey(qtKeyForAction(a), QEvent::KeyPress, autoRepeat);
-    else
-        emit mpvKeyRequested(mpvKeyForAction(a));
+    } else {
+        const QString key = mpvKeyForAction(a);
+        if (!key.isEmpty())
+            emit mpvKeyRequested(key);
+    }
 }
 
 void InputManager::triggerAction(const QString &name) {
@@ -732,6 +741,7 @@ int InputManager::qtKeyForAction(Action a) {
     case Action::Select:    return Qt::Key_Return;
     case Action::Back:      return Qt::Key_Escape;
     case Action::PlayPause: return Qt::Key_Space;
+    case Action::Move:      return Qt::Key_Menu;
     case Action::None:      break;
     }
     return 0;
@@ -747,6 +757,7 @@ QString InputManager::mpvKeyForAction(Action a) {
     case Action::Select:    return QStringLiteral("ENTER");
     case Action::Back:      return QStringLiteral("ESC");
     case Action::PlayPause: return QStringLiteral("SPACE");
+    case Action::Move:      break;   // nothing to do in the player
     case Action::None:      break;
     }
     return QString();
@@ -992,6 +1003,7 @@ void InputManager::updateHints() {
     h["back"]       = QStringLiteral("[ESC]");
     h["select"]     = QStringLiteral("[ENTER]");
     h["play_pause"] = QStringLiteral("[SPACE]");
+    h["move"]       = QStringLiteral("[M]");
 
     if (m_lastInputDevice == QStringLiteral("gamepad")) {
         const auto buttonLabel = [this](Action a) -> QString {
@@ -1007,6 +1019,8 @@ void InputManager::updateHints() {
         const QString back = buttonLabel(Action::Back);
         const QString select = buttonLabel(Action::Select);
         const QString playPause = buttonLabel(Action::PlayPause);
+        const QString move = buttonLabel(Action::Move);
+        if (!move.isEmpty())      h["move"]       = move;
         if (!back.isEmpty())      h["back"]       = back;
         if (!select.isEmpty())    h["select"]     = select;
         if (!playPause.isEmpty()) h["play_pause"] = playPause;

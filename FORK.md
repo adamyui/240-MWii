@@ -17,6 +17,11 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   after 4 seconds without movement.
 - **Tile home screen.** The main menu shows each module's icon as a large
   tile, with a clickable Settings button.
+- **Rearrange the home screen.** Press **X** on a controller (Y works too,
+  for Nintendo-style layouts), or **M** on a keyboard, to pick up a tile.
+  Move to where you want it: the tile you are on slides right to open a
+  gap. Press **Select** (or X again) to drop it in front of that tile, or
+  pick **END** to put it last. **Back** cancels. The order is saved.
 - **Plex in tiles, with artwork from your server.**
   - Libraries show Plex's collage of each library.
   - Movies, shows, collections, playlists, Recommended and Continue Watching

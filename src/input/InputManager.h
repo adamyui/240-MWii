@@ -96,7 +96,9 @@ private slots:
 #endif
 
 private:
-    enum class Action { None, Up, Down, Left, Right, Select, Back, PlayPause };
+    // Move (240-MWii): pick up / drop a home-screen tile. Arrives in QML as
+    // Qt::Key_Menu; keyboards can use M.
+    enum class Action { None, Up, Down, Left, Right, Select, Back, PlayPause, Move };
 
     void initSdl();
     void openController(int deviceIndex);

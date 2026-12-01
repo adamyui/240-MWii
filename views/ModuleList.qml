@@ -38,10 +38,77 @@ FocusScope {
         appRoot.navigateTo("views/Settings.qml", {}, { currentIndex: activeView.currentIndex })
     }
 
+    // ── Rearranging tiles (240-MWii) ─────────────────────────────────────────
+    // X / Y on a pad (Move → Key_Menu) or M on a keyboard picks up the
+    // highlighted tile. Moving the highlight opens a gap: the tile under it
+    // slides right. Select (or X again) drops the picked tile in front of it;
+    // Back cancels. An extra END slot allows moving a tile to the very end.
+    // The order is saved as app setting "home_order" (JSON list of row ids).
+    property bool moving: false
+    property int moveFrom: -1
+    readonly property var gridModel: moving
+        ? menuModel.concat([{ __endSlot: true, name: "" }]) : menuModel
+
+    // Stable identity for a row: modules by entry point, backend rows (e.g. a
+    // favourite script) by entry point + params.
+    function rowId(row) {
+        return (row.entry_point || "") + "|" + JSON.stringify(row.params || {})
+    }
+
+    function applySavedOrder(rows) {
+        var cfg = appCore.get_settings()
+        var saved = []
+        try { saved = JSON.parse((cfg.app && cfg.app.home_order) || "[]") } catch (e) { saved = [] }
+        if (!saved.length) return rows
+        var rank = {}
+        for (var i = 0; i < saved.length; i++) rank[saved[i]] = i
+        // Saved rows in saved order; new rows keep their place after them.
+        var decorated = rows.map(function(r, i) {
+            var id = rowId(r)
+            return { row: r, key: rank[id] !== undefined ? rank[id] : saved.length + i }
+        })
+        decorated.sort(function(a, b) { return a.key - b.key })
+        return decorated.map(function(d) { return d.row })
+    }
+
+    function saveOrder() {
+        appCore.save_setting("", "home_order", JSON.stringify(menuModel.map(rowId)))
+    }
+
+    function startMove() {
+        if (!tiles || menuModel.length < 2) return
+        var i = tileGrid.currentIndex
+        moveFrom = i
+        moving = true
+        tileGrid.currentIndex = i          // the model grew by the END slot
+    }
+
+    function dropMove() {
+        var target = tileGrid.currentIndex   // tile to insert in front of (or END)
+        var newIndex = moveFrom
+        if (target !== moveFrom && target !== moveFrom + 1) {
+            var rows = menuModel.slice()
+            var picked = rows.splice(moveFrom, 1)[0]
+            newIndex = target > moveFrom ? target - 1 : target
+            rows.splice(newIndex, 0, picked)
+            menuModel = rows
+            saveOrder()
+        }
+        moving = false
+        tileGrid.currentIndex = newIndex
+    }
+
+    function cancelMove() {
+        var i = moveFrom
+        moving = false
+        tileGrid.currentIndex = i
+    }
+
     Connections {
         target: appCore;
         function onModulesLoaded(moduleData) {
-            appRoot.menuModel = moduleData
+            appRoot.moving = false
+            appRoot.menuModel = appRoot.applySavedOrder(moduleData)
             if (moduleData.length > 0) {
                 var restore = (navListState.currentIndex !== undefined) ? navListState.currentIndex : 0
                 var v = appRoot.activeView
@@ -193,7 +260,7 @@ FocusScope {
         id: tileGrid
         visible: appRoot.tiles
         focus: appRoot.tiles
-        model: appRoot.tiles ? appRoot.menuModel : []
+        model: appRoot.tiles ? appRoot.gridModel : []
         anchors.top: parent.top
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.topMargin: root.sh * 0.23
@@ -215,17 +282,63 @@ FocusScope {
             width: tileGrid.cellWidth
             height: tileGrid.cellHeight
             readonly property bool current: tileGrid.currentIndex === index
+            readonly property bool endSlot: modelData.__endSlot === true
+            // Move mode: the picked-up tile, and the tile it would land in front of.
+            readonly property bool picked: appRoot.moving && index === appRoot.moveFrom
+            readonly property bool dropTarget: appRoot.moving && current && !picked
+            // Normal highlight (filled) only outside move mode.
+            readonly property bool lit: current && !appRoot.moving
+            z: current ? 1 : 0
 
+            // Insertion marker: where the picked tile will go.
             Rectangle {
-                id: card
+                visible: tile.dropTarget
+                x: root.sh * 0.004
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(3, root.sw * 0.008)
+                height: parent.height * 0.8
+                radius: width / 2
+                color: root.accentColor
+            }
+
+            // END slot (move mode only): drop here to move a tile to the end.
+            Rectangle {
+                visible: tile.endSlot
                 anchors.fill: parent
                 anchors.margins: root.sh * 0.018
                 radius: root.sh * 0.03
-                color: tile.current ? root.accentColor : "transparent"
-                border.width: Math.max(2, root.sh * (tile.current ? 0.008 : 0.005))
+                color: "transparent"
+                border.width: Math.max(2, root.sh * (tile.current ? 0.008 : 0.004))
                 border.color: tile.current ? root.accentColor : root.tertiaryColor
-                scale: tile.current ? 1.06 : 1.0
+                opacity: tile.current ? 1.0 : 0.6
+                Text {
+                    anchors.centerIn: parent
+                    text: "END"
+                    color: tile.current ? root.accentColor : root.tertiaryColor
+                    font.family: root.globalFont
+                    font.pixelSize: root.sh * 0.042
+                }
+            }
+
+            Rectangle {
+                id: card
+                visible: !tile.endSlot
+                anchors.fill: parent
+                anchors.margins: root.sh * 0.018
+                radius: root.sh * 0.03
+                color: tile.lit ? root.accentColor : "transparent"
+                border.width: Math.max(2, root.sh * ((tile.lit || tile.dropTarget || tile.picked) ? 0.008 : 0.005))
+                border.color: (tile.lit || tile.dropTarget || tile.picked) ? root.accentColor : root.tertiaryColor
+                // Picked: shrinks back and fades, like it's been lifted out.
+                scale: tile.picked ? 0.88 : (tile.lit ? 1.06 : 1.0)
+                opacity: tile.picked ? 0.45 : 1.0
                 Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutQuad } }
+                Behavior on opacity { NumberAnimation { duration: 120 } }
+                // Drop target slides right to open a gap in front of it.
+                transform: Translate {
+                    x: tile.dropTarget ? tileGrid.cellWidth * 0.16 : 0
+                    Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutQuad } }
+                }
 
                 Item {
                     id: iconBox
@@ -247,7 +360,7 @@ FocusScope {
                         anchors.fill: tileIcon
                         source: tileIcon
                         colorization: 1.0
-                        colorizationColor: tile.current ? root.surfaceColor : root.primaryColor
+                        colorizationColor: tile.lit ? root.surfaceColor : root.primaryColor
                     }
                 }
 
@@ -259,7 +372,7 @@ FocusScope {
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideRight
                     text: modelData.name
-                    color: tile.current ? root.surfaceColor : root.primaryColor
+                    color: tile.lit ? root.surfaceColor : root.primaryColor
                     font.family: root.globalFont
                     font.capitalization: Font.AllUppercase
                     font.pixelSize: root.sh * 0.042
@@ -267,11 +380,19 @@ FocusScope {
             }
         }
 
-        Keys.onReturnPressed: appRoot.openRow(tileGrid.currentIndex)
+        Keys.onReturnPressed: {
+            if (appRoot.moving) appRoot.dropMove()
+            else appRoot.openRow(tileGrid.currentIndex)
+        }
 
         Keys.onPressed: function(event) {
             if (event.key === Qt.Key_Escape || event.key === Qt.Key_Backspace || event.key === Qt.Key_Back) {
-                appRoot.openSettings()
+                if (appRoot.moving) appRoot.cancelMove()
+                else appRoot.openSettings()
+                event.accepted = true
+            } else if (event.key === Qt.Key_Menu || event.key === Qt.Key_M) {
+                if (appRoot.moving) appRoot.dropMove()
+                else appRoot.startMove()
                 event.accepted = true
             }
         }
@@ -281,7 +402,7 @@ FocusScope {
     // gamepad users keep using Back, as the footer says.
     Rectangle {
         id: settingsButton
-        visible: appRoot.tiles
+        visible: appRoot.tiles && !appRoot.moving
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.rightMargin: root.sw * 0.125
@@ -332,7 +453,11 @@ FocusScope {
     // --- FOOTER ---
     Text {
         id: footer
-        text: root.hints.back + ":SETTINGS " + root.hints.navigate + ":NAVIGATE " + root.hints.select + ":SELECT"
+        text: appRoot.moving
+              ? "MOVING " + ((appRoot.menuModel[appRoot.moveFrom] || {}).name || "").toUpperCase() + "  "
+                + root.hints.select + ":DROP " + root.hints.back + ":CANCEL"
+              : root.hints.back + ":SETTINGS " + root.hints.navigate + ":NAVIGATE " + root.hints.select + ":SELECT"
+                + (appRoot.tiles ? " " + (root.hints.move || "[M]") + ":MOVE" : "")
         color: root.tertiaryColor;
         font.family: root.globalFont;
         anchors.bottom: parent.bottom
