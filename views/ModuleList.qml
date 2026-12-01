@@ -403,10 +403,12 @@ FocusScope {
     Rectangle {
         id: settingsButton
         visible: appRoot.tiles && !appRoot.moving
+        // Top right, level with the 240-MP title, so the footer hints have
+        // the whole bottom line to themselves.
         anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.rightMargin: root.sw * 0.125
-        anchors.bottomMargin: root.sh * 0.09
+        anchors.top: parent.top
+        anchors.rightMargin: root.sw * 0.11
+        anchors.topMargin: root.sh * 0.115
         width: settingsRow.width + root.sw * 0.03
         height: root.sh * 0.07
         radius: height / 2
