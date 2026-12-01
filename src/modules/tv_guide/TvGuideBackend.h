@@ -15,13 +15,18 @@ class QProcess;
 //
 //   <TV Guide folder>/<Channel>/…any subfolders…/videos
 //
+// <Channel>/bumpers/ holds that channel's bumpers: never scheduled as
+// programs, only used as filler.
+//
 // Each channel gets a random schedule per day (seeded by channel + date, so it
 // is stable across restarts and new every day):
-//   • a long video gets a slot of its length rounded to the nearest half hour
-//     (min 30 min); if it runs over, it is cut at the slot end; if it's
-//     shorter, the rest of the slot is blank ("stand by")
-//   • short videos (< kShortMs) are packed into 30-minute blocks; leftover
-//     block time is blank
+//   • a long video plays in full; its slot runs to the next half-hour mark
+//     (min 30 min) and the time after it is filled with random bumpers
+//   • short videos (< kShortMs) are packed into 30-minute blocks, the rest of
+//     the block filled with bumpers
+//   • near midnight only videos that fit before it are picked, so nothing is
+//     ever cut
+// A channel without bumpers shows that filler time as blank ("stand by").
 // Durations come from ffprobe and are cached in <dataRoot>/tv_guide_durations.json
 // so only new files are probed. Times are epoch milliseconds (JS Date.now()).
 class TvGuideBackend : public QObject {
@@ -72,14 +77,21 @@ private:
     };
     struct Channel {
         QString name;
-        QVector<int> videos;   // indices into m_videos
+        QVector<int> videos;    // programs: indices into m_videos
+        QVector<int> bumpers;   // filler from <Channel>/bumpers/
     };
+public:
     // One scheduled airing: plays [start, playEnd), blank [playEnd, slotEnd).
+    // Airings sharing `group` are one guide program: a video plus the bumpers
+    // after it, or a whole shorts block.
     struct Airing {
         qint64 start = 0, playEnd = 0, slotEnd = 0;
         int video = -1;
-        int block = -1;        // shorts block id (same id = same block), or -1
+        int group = -1;
+        bool bumper = false;
+        bool block = false;    // part of a shorts block
     };
+private:
 
     QString resolveRoot() const;
     void loadCache();
@@ -91,6 +103,8 @@ private:
     QVector<Airing> buildDay(int channel, qint64 dayStart, qint64 dayEnd) const;
     int findAiring(const QVector<Airing> &day, qint64 atMs) const;
     QString showTitle(int video) const;
+    void programText(const QVector<Airing> &day, int first, int last,
+                     QString *title, QString *subtitle) const;
 
     static QString cleanName(const QString &fileName);
 

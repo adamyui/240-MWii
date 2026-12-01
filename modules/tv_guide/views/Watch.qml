@@ -60,10 +60,16 @@ FocusScope {
         }
         standby = false
         notice = ""
-        lastPlayEnd = a.playEnd
+        // With an EDL the rest of the program (and its bumpers) is one run.
+        startTimer.asRun = useEdl && (a.edl || "") !== ""
+        lastPlayEnd = startTimer.asRun ? a.programEnd : a.playEnd
         startTimer.pending = a
         startTimer.restart()
     }
+
+    // Play a program + its bumpers as one mpv EDL timeline (no black gap per
+    // bumper). If mpv can't play it, fall back to one file at a time.
+    property bool useEdl: true
 
     Component.onCompleted: tune()
 
@@ -81,14 +87,24 @@ FocusScope {
         id: startTimer
         interval: 60
         property var pending: ({})
+        property bool asRun: false
         onTriggered: {
             var a = pending
             watchRoot.playing = true
-            mpvController.loadAndPlay(a.file, a.offsetSec, 0, -2, [], [], false, -1, 0.0, "",
-                                      false, "", false, [], 0.0, false,
-                                      [ "--end=" + a.playSec.toFixed(1),
-                                        "--force-media-title=" + a.title,
-                                        "--script-opts-append=osc-show-title=yes" ])
+            if (asRun) {
+                // The EDL already starts at the live offset and ends at the
+                // program's last bumper.
+                mpvController.loadAndPlay(a.edl, 0, 0, -2, [], [], false, -1, 0.0, "",
+                                          false, "", false, [], 0.0, false,
+                                          [ "--force-media-title=" + (a.programTitle || a.title),
+                                            "--script-opts-append=osc-show-title=yes" ])
+            } else {
+                mpvController.loadAndPlay(a.file, a.offsetSec, 0, -2, [], [], false, -1, 0.0, "",
+                                          false, "", false, [], 0.0, false,
+                                          [ "--end=" + a.playSec.toFixed(1),
+                                            "--force-media-title=" + a.title,
+                                            "--script-opts-append=osc-show-title=yes" ])
+            }
         }
     }
 
@@ -100,6 +116,11 @@ FocusScope {
             if (reason === "eof") {
                 // Reached its slot end (or the end of the file): next program.
                 watchRoot.failures = 0
+                watchRoot.tune()
+            } else if (reason === "failed" && startTimer.asRun) {
+                // mpv couldn't play the joined-up run: one file at a time from now on.
+                watchRoot.useEdl = false
+                watchRoot.lastPlayEnd = 0
                 watchRoot.tune()
             } else if (reason === "failed") {
                 // Skip a file mpv can't play; give up after a few in a row.

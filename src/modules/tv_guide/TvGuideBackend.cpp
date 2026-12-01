@@ -152,8 +152,11 @@ void TvGuideBackend::start() {
             Video v;
             v.path = p;
             const QStringList parts = chDir.relativeFilePath(p).split(QLatin1Char('/'));
+            const bool isBumper = parts.size() > 1
+                && parts.first().compare(QLatin1String("bumpers"), Qt::CaseInsensitive) == 0;
             v.episode = cleanName(fi.fileName());
-            v.show = parts.size() > 1 ? parts.first() : v.episode;
+            v.show = isBumper ? QStringLiteral("BREAK")
+                              : (parts.size() > 1 ? parts.first() : v.episode);
 
             const qint64 size  = fi.size();
             const qint64 mtime = fi.lastModified().toSecsSinceEpoch();
@@ -162,7 +165,7 @@ void TvGuideBackend::start() {
                 v.durMs = c->durMs;            // known (0 = unreadable, skipped)
             else
                 m_probeQueue << p;
-            ch.videos << int(m_videos.size());
+            (isBumper ? ch.bumpers : ch.videos) << int(m_videos.size());
             m_videos << v;
         }
         if (!ch.videos.isEmpty()) m_channels << ch;
@@ -222,10 +225,13 @@ void TvGuideBackend::finishScan() {
     }
     QVector<Channel> kept;
     for (Channel ch : m_channels) {
-        QVector<int> playable;
+        QVector<int> playable, fillers;
         for (int i : ch.videos)
             if (m_videos[i].durMs > 0) playable << i;
+        for (int i : ch.bumpers)
+            if (m_videos[i].durMs > 0) fillers << i;
         ch.videos = playable;
+        ch.bumpers = fillers;
         if (!ch.videos.isEmpty()) kept << ch;
     }
     m_channels = kept;
@@ -249,49 +255,94 @@ QVector<TvGuideBackend::Airing>
 TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
     QVector<Airing> out;
     const QVector<int> &pool = m_channels[channel].videos;
+    const QVector<int> &fillPool = m_channels[channel].bumpers;
     if (pool.isEmpty()) return out;
 
     const QString date = QDateTime::fromMSecsSinceEpoch(dayStart).date().toString(Qt::ISODate);
     QRandomGenerator rng(stableSeed(m_channels[channel].name + QLatin1Char('|') + date));
 
-    // Shuffle-bag: every video plays once before any repeats. Videos set aside
-    // while filling a shorts block wait in `deferred` and air next.
-    QVector<int> bag, deferred;
-    int bagPos = 0, last = -1;
+    // Shuffle-bags: every video (and every bumper) plays once before any
+    // repeats. Videos set aside while filling a shorts block, or near
+    // midnight, wait in `deferred` and air next.
+    QVector<int> bag, deferred, fillBag;
+    int bagPos = 0, fillPos = 0, last = -1, lastFill = -1;
     qint64 minShort = 0;
     for (int i : pool)
         if (m_videos[i].durMs < kShortMs && (minShort == 0 || m_videos[i].durMs < minShort))
             minShort = m_videos[i].durMs;
-    auto reshuffle = [&]() {
-        bag = pool;
-        for (int i = int(bag.size()) - 1; i > 0; --i)
-            std::swap(bag[i], bag[int(rng.bounded(quint32(i + 1)))]);
-        if (bag.size() > 1 && bag[0] == last) std::swap(bag[0], bag[1]);   // no back-to-back repeat
-        bagPos = 0;
+
+    auto shuffled = [&](const QVector<int> &src, int avoidFirst) {
+        QVector<int> b = src;
+        for (int i = int(b.size()) - 1; i > 0; --i)
+            std::swap(b[i], b[int(rng.bounded(quint32(i + 1)))]);
+        if (b.size() > 1 && b[0] == avoidFirst) std::swap(b[0], b[1]);   // no back-to-back repeat
+        return b;
     };
     auto fresh = [&]() -> int {
-        if (bagPos >= bag.size()) reshuffle();
+        if (bagPos >= bag.size()) { bag = shuffled(pool, last); bagPos = 0; }
         return bag[bagPos++];
     };
     auto next = [&]() -> int {
         return deferred.isEmpty() ? fresh() : deferred.takeFirst();
     };
+    auto slotsFor = [&](qint64 dur) -> qint64 {      // round UP to whole half hours
+        return std::max<qint64>(1, (dur + kHalfHourMs - 1) / kHalfHourMs);
+    };
+    auto fits = [&](int v, qint64 remaining) {
+        const qint64 d = m_videos[v].durMs;
+        return d < kShortMs ? remaining >= kHalfHourMs || d <= remaining
+                            : slotsFor(d) * kHalfHourMs <= remaining;
+    };
+
+    // Fill [from, to) with random bumpers (the last one stops at `to`). With
+    // no bumpers, the time stays blank: the previous airing's slot covers it.
+    auto fill = [&](qint64 from, qint64 to, int group, bool block) {
+        if (from >= to) return;
+        if (fillPool.isEmpty()) {
+            if (!out.isEmpty()) out.last().slotEnd = to;
+            return;
+        }
+        qint64 cur = from;
+        for (int guard = 0; cur < to && guard < 2000; ++guard) {
+            if (fillPos >= fillBag.size()) { fillBag = shuffled(fillPool, lastFill); fillPos = 0; }
+            const int b = fillBag[fillPos++];
+            lastFill = b;
+            const qint64 end = std::min(cur + m_videos[b].durMs, to);
+            out.append(Airing{ cur, end, end, b, group, true, block });
+            cur = end;
+        }
+        if (cur < to && !out.isEmpty()) out.last().slotEnd = to;
+    };
 
     qint64 t = dayStart;
-    int blockId = 0;
+    int group = 0;
     while (t < dayEnd) {
-        const int v = next();
+        const qint64 remaining = dayEnd - t;
+        int v = next();
+        if (!fits(v, remaining)) {
+            // Near midnight: find something that ends by then, never cut.
+            deferred.append(v);
+            v = -1;
+            for (int tries = 0; tries < pool.size() * 2; ++tries) {
+                const int w = fresh();
+                if (fits(w, remaining)) { v = w; break; }
+                deferred.append(w);
+            }
+            if (v < 0) { fill(t, dayEnd, group++, false); break; }
+        }
         last = v;
+        const int g = group++;
         const qint64 dur = m_videos[v].durMs;
+
         if (dur < kShortMs) {
             // A 30-minute block of shorts. Keep filling with shorts (set-aside
             // ones first) while one could still fit; long videos wait in
-            // `deferred` and air right after the block. Leftover time is blank.
+            // `deferred`. Bumpers fill what's left of the half hour.
             const qint64 blockEnd = std::min(t + kHalfHourMs, dayEnd);
-            const int id = blockId++;
             qint64 cur = t;
-            out.append(Airing{ cur, std::min(cur + dur, blockEnd), std::min(cur + dur, blockEnd), v, id });
-            cur += dur;
+            const qint64 firstEnd = std::min(cur + dur, blockEnd);
+            out.append(Airing{ cur, firstEnd, firstEnd, v, g, false, true });
+            cur = firstEnd;
             for (int tries = 0; blockEnd - cur >= minShort && tries < pool.size() * 2; ++tries) {
                 int w = -1;
                 for (int k = 0; k < deferred.size(); ++k) {
@@ -304,17 +355,17 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
                     if (!(wd < kShortMs && cur + wd <= blockEnd)) { deferred.append(w); continue; }
                 }
                 const qint64 wd = m_videos[w].durMs;
-                out.append(Airing{ cur, cur + wd, cur + wd, w, id });
+                out.append(Airing{ cur, cur + wd, cur + wd, w, g, false, true });
                 cur += wd;
                 last = w;
             }
-            out.last().slotEnd = blockEnd;
+            fill(cur, blockEnd, g, true);
             t = blockEnd;
         } else {
-            // Slot = length rounded to the nearest half hour (at least one).
-            const qint64 slots = std::max<qint64>(1, qRound64(double(dur) / double(kHalfHourMs)));
-            const qint64 slotEnd = std::min(t + slots * kHalfHourMs, dayEnd);
-            out.append(Airing{ t, std::min(t + dur, slotEnd), slotEnd, v, -1 });
+            // Plays in full; bumpers up to the next half-hour mark.
+            const qint64 slotEnd = t + slotsFor(dur) * kHalfHourMs;
+            out.append(Airing{ t, t + dur, t + dur, v, g, false, false });
+            fill(t + dur, slotEnd, g, false);
             t = slotEnd;
         }
     }
@@ -350,6 +401,40 @@ QVariantList TvGuideBackend::channels() const {
     return list;
 }
 
+// Range [first, last] of the airings in `day` that share i's group.
+static void groupRange(const QVector<TvGuideBackend::Airing> &day, int i, int *first, int *last) {
+    int f = i, l = i;
+    while (f > 0 && day[f - 1].group == day[i].group) --f;
+    while (l + 1 < day.size() && day[l + 1].group == day[i].group) ++l;
+    *first = f;
+    *last = l;
+}
+
+// Guide title / subtitle for the program made of airings [f, l].
+void TvGuideBackend::programText(const QVector<Airing> &day, int f, int l,
+                                 QString *title, QString *subtitle) const {
+    if (day[f].block) {
+        QStringList shows;
+        for (int k = f; k <= l && shows.size() < 3; ++k) {
+            if (day[k].bumper) continue;
+            const QString s = showTitle(day[k].video);
+            if (!shows.contains(s)) shows << s;
+        }
+        *title = QStringLiteral("SHORTS BLOCK");
+        *subtitle = shows.join(QStringLiteral(", "));
+        return;
+    }
+    for (int k = f; k <= l; ++k) {
+        if (day[k].bumper) continue;
+        const Video &v = m_videos[day[k].video];
+        *title = v.show;
+        *subtitle = v.show == v.episode ? QString() : v.episode;
+        return;
+    }
+    *title = QStringLiteral("BREAK");
+    subtitle->clear();
+}
+
 QVariantMap TvGuideBackend::airingAt(int channel, double atMsD) {
     QVariantMap r;
     r["valid"] = false;
@@ -360,27 +445,70 @@ QVariantMap TvGuideBackend::airingAt(int channel, double atMsD) {
     if (i < 0) return r;
     const Airing a = day[i];
     const Video &v = m_videos[a.video];
+    int f = i, l = i;
+    groupRange(day, i, &f, &l);
+    QString progTitle, progSub;
+    programText(day, f, l, &progTitle, &progSub);
 
     r["valid"]     = true;
-    r["blank"]     = at >= a.playEnd;
+    r["blank"]     = at >= a.playEnd;       // only when the channel has no bumpers
+    r["bumper"]    = a.bumper;
     r["file"]      = v.path;
-    r["show"]      = v.show;
-    r["episode"]   = v.episode;
-    r["title"]     = v.show == v.episode ? v.episode : v.show + QStringLiteral(": ") + v.episode;
+    // What the guide shows: the program, or BREAK while bumpers play.
+    r["show"]      = a.bumper ? QStringLiteral("BREAK") : (a.block ? v.show : progTitle);
+    r["episode"]   = a.bumper ? QString() : v.episode;
+    r["title"]     = a.bumper ? m_channels[channel].name
+                              : (v.show == v.episode ? v.episode : v.show + QStringLiteral(": ") + v.episode);
+    // This airing (what the player plays)…
     r["start"]     = double(a.start);
     r["playEnd"]   = double(a.playEnd);
     r["slotEnd"]   = double(a.slotEnd);
     r["offsetSec"] = double(at - a.start) / 1000.0;
     r["playSec"]   = double(a.playEnd - a.start) / 1000.0;
+    // …and the whole program it belongs to (what the guide shows).
+    r["programTitle"] = progTitle;
+    r["programStart"] = double(day[f].start);
+    r["programEnd"]   = double(day[l].slotEnd);
 
-    Airing n;
-    if (i + 1 < day.size()) {
-        n = day[i + 1];
-    } else {
-        const QVector<Airing> nextDay = daySchedule(channel, a.slotEnd);
-        if (!nextDay.isEmpty()) n = nextDay.first();
+    // The rest of this program as one mpv EDL timeline: what's airing now
+    // (from the live offset) plus the bumpers after it, so they play as one
+    // run instead of a new player per bumper. Paths use EDL's %length%
+    // escaping, so commas/semicolons in names are safe.
+    {
+        QStringList segs;
+        for (int k = i; k <= l; ++k) {
+            const qint64 from = (k == i) ? at : day[k].start;
+            const qint64 len  = day[k].playEnd - from;
+            if (len <= 0) continue;
+            const QString path = m_videos[day[k].video].path;
+            // Plain concatenation: QString::arg would also expand any "%N" in
+            // the file name itself.
+            segs << QLatin1Char('%') + QString::number(path.toUtf8().size()) + QLatin1Char('%')
+                    + path + QLatin1Char(',')
+                    + QString::number(double(from - day[k].start) / 1000.0, 'f', 3) + QLatin1Char(',')
+                    + QString::number(double(len) / 1000.0, 'f', 3);
+        }
+        r["edl"] = segs.size() > 1 ? QStringLiteral("edl://") + segs.join(QLatin1Char(';')) : QString();
     }
-    r["nextTitle"] = n.video >= 0 ? showTitle(n.video) : QString();
+
+    // Next program: the first airing of the next group.
+    Airing n;
+    QString nextTitle, nextSub;
+    if (l + 1 < day.size()) {
+        n = day[l + 1];
+        int nf = l + 1, nl = l + 1;
+        groupRange(day, l + 1, &nf, &nl);
+        programText(day, nf, nl, &nextTitle, &nextSub);
+    } else {
+        const QVector<Airing> nextDay = daySchedule(channel, day[l].slotEnd);
+        if (!nextDay.isEmpty()) {
+            n = nextDay.first();
+            int nf = 0, nl = 0;
+            groupRange(nextDay, 0, &nf, &nl);
+            programText(nextDay, nf, nl, &nextTitle, &nextSub);
+        }
+    }
+    r["nextTitle"] = nextTitle;
     r["nextStart"] = double(n.start);
     return r;
 }
@@ -390,38 +518,23 @@ QVariantList TvGuideBackend::programs(int channel, double fromMsD, double toMsD)
     if (!m_ready || channel < 0 || channel >= m_channels.size()) return out;
     const qint64 from = qint64(fromMsD), to = qint64(toMsD);
 
-    // The window can cross midnight: walk each day it touches.
+    // The window can cross midnight: walk each day it touches. One program
+    // per group (a video plus its bumpers, or a shorts block).
     QDate d = QDateTime::fromMSecsSinceEpoch(from).date();
     const QDate lastDay = QDateTime::fromMSecsSinceEpoch(to - 1).date();
     for (; d <= lastDay; d = d.addDays(1)) {
         const QVector<Airing> day = daySchedule(channel, d.startOfDay().toMSecsSinceEpoch());
         for (int i = 0; i < day.size(); ++i) {
-            const Airing &a = day[i];
-            if (a.slotEnd <= from || a.start >= to) continue;
-            if (a.block >= 0) {
-                // A whole block of shorts is one program, from its first short.
-                int first = i;
-                while (first > 0 && day[first - 1].block == a.block) --first;
-                int lastI = i;
-                while (lastI + 1 < day.size() && day[lastI + 1].block == a.block) ++lastI;
-                QStringList shows;
-                for (int k = first; k <= lastI && shows.size() < 3; ++k) {
-                    const QString s = showTitle(day[k].video);
-                    if (!shows.contains(s)) shows << s;
-                }
-                out << QVariantMap{
-                    { "start", double(day[first].start) }, { "end", double(day[lastI].slotEnd) },
-                    { "title", QStringLiteral("SHORTS BLOCK") },
-                    { "subtitle", shows.join(QStringLiteral(", ")) }, { "block", true } };
-                i = lastI;
-            } else {
-                const Video &v = m_videos[a.video];
-                out << QVariantMap{
-                    { "start", double(a.start) }, { "end", double(a.slotEnd) },
-                    { "title", v.show },
-                    { "subtitle", v.show == v.episode ? QString() : v.episode },
-                    { "block", false } };
-            }
+            int f = i, l = i;
+            groupRange(day, i, &f, &l);
+            const qint64 s = day[f].start, e = day[l].slotEnd;
+            i = l;
+            if (e <= from || s >= to) continue;
+            QString title, subtitle;
+            programText(day, f, l, &title, &subtitle);
+            out << QVariantMap{
+                { "start", double(s) }, { "end", double(e) },
+                { "title", title }, { "subtitle", subtitle }, { "block", day[f].block } };
         }
     }
     return out;

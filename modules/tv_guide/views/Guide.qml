@@ -295,7 +295,7 @@ FocusScope {
             Text {
                 visible: guideRoot.nowInfo.valid === true
                 text: guideRoot.nowInfo.valid
-                      ? guideRoot.fmtTime(guideRoot.nowInfo.start) + " - " + guideRoot.fmtTime(guideRoot.nowInfo.slotEnd) : ""
+                      ? guideRoot.fmtTime(guideRoot.nowInfo.programStart) + " - " + guideRoot.fmtTime(guideRoot.nowInfo.programEnd) : ""
                 color: root.secondaryColor
                 font.family: root.globalFont
                 font.pixelSize: root.sh * 0.03
@@ -312,8 +312,8 @@ FocusScope {
                     height: parent.height
                     color: root.accentColor
                     width: !guideRoot.nowInfo.valid ? 0 : parent.width * Math.max(0, Math.min(1,
-                           (guideRoot.now - guideRoot.nowInfo.start)
-                           / Math.max(1, guideRoot.nowInfo.slotEnd - guideRoot.nowInfo.start)))
+                           (guideRoot.now - guideRoot.nowInfo.programStart)
+                           / Math.max(1, guideRoot.nowInfo.programEnd - guideRoot.nowInfo.programStart)))
                 }
             }
             Text {

@@ -342,6 +342,7 @@ A **TV Guide** tile turns a folder of videos into channels that are always
 ```
 Media/TV Shows/TV Guide/
 ├── 80s and 90s Cartoons/     ← one folder per channel (any names)
+│   ├── bumpers/              ← this channel's bumpers
 │   └── … shows, seasons, videos in any subfolders
 ├── Classic Cartoons/
 └── Toonami/
@@ -355,12 +356,20 @@ By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
 - **Random per day.** Each channel gets a shuffled schedule from midnight.
   It's the same if you restart, and different every day. Every video plays
   once before any repeats.
-- **Long videos** get a slot of their length rounded to the nearest half
-  hour (at least 30 minutes). A 22-minute episode gets 30 minutes, and the
-  rest is **STAND BY**. A 95-minute movie gets 90 minutes and is cut off
-  when the slot ends.
+- **Bumpers:** put them in a `bumpers` folder inside each channel (for
+  example `Toonami/bumpers/`). They are never scheduled as programs; they
+  fill the time between programs in random order.
+- **Nothing is cut.** Every video plays in full. Its slot runs to the next
+  half-hour mark, and bumpers fill the rest: a 22-minute episode gets 8
+  minutes of bumpers, a 31-minute special runs to the hour, and a
+  95-minute movie runs to the 2-hour mark.
 - **Short videos** (under 12 minutes, like Classic Cartoons) are packed into
-  **30-minute blocks**. Leftover block time is blank.
+  **30-minute blocks**, and bumpers fill the end of each block.
+- **Around midnight** only videos that finish by midnight are picked.
+- A channel with **no bumpers** shows STAND BY in the gaps instead.
+- In the guide, bumpers count as part of the program before them. While
+  they air, the info panel says **BREAK**. A program and its bumpers play
+  as one continuous run, with no black gaps between bumpers.
 - The first time, it measures every video's length with ffprobe, which can
   take a minute. Lengths are remembered, so later only new files are
   measured.
