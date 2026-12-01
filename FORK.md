@@ -331,3 +331,48 @@ button as it asks. Then choose **Save Controller Profile**.
 
 On 8BitDo controllers, X-input mode (hold **X** while turning it on)
 matches the most common profile.
+
+## TV Guide (always-on channels)
+
+A **TV Guide** tile turns a folder of videos into channels that are always
+"on", with a guide in 240-MP's style.
+
+### Folders
+
+```
+Media/TV Shows/TV Guide/
+├── 80s and 90s Cartoons/     ← one folder per channel (any names)
+│   └── … shows, seasons, videos in any subfolders
+├── Classic Cartoons/
+└── Toonami/
+```
+
+By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
+**Settings → TV Guide → Channels Folder** to point it elsewhere.
+
+### How the schedule works
+
+- **Random per day.** Each channel gets a shuffled schedule from midnight.
+  It's the same if you restart, and different every day. Every video plays
+  once before any repeats.
+- **Long videos** get a slot of their length rounded to the nearest half
+  hour (at least 30 minutes). A 22-minute episode gets 30 minutes, and the
+  rest is **STAND BY**. A 95-minute movie gets 90 minutes and is cut off
+  when the slot ends.
+- **Short videos** (under 12 minutes, like Classic Cartoons) are packed into
+  **30-minute blocks**. Leftover block time is blank.
+- The first time, it measures every video's length with ffprobe, which can
+  take a minute. Lengths are remembered, so later only new files are
+  measured.
+
+### Using it
+
+- **The guide** shows what's airing on the highlighted channel, with a
+  frame from the current point of the episode that refreshes every 10
+  seconds. Below it is a grid of the next 90 minutes, whose channel rows
+  scroll slowly and endlessly.
+- **Up / Down** highlights a channel (scrolling pauses for a moment).
+  **Select** or a click watches it.
+- **Watching** joins the program at the point it's airing, like live TV,
+  then continues with the schedule. Blank time shows STAND BY with a
+  countdown to the next program. **Back** returns to the guide.

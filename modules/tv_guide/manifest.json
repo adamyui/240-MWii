@@ -1,0 +1,21 @@
+{
+  "id": "com.240mp.tv_guide",
+  "name": "TV Guide",
+  "icon": "assets/images/logo.svg",
+  "entry_point_qml": "views/Root.qml",
+  "settings": [
+    {
+      "key": "enabled",
+      "label": "Enabled",
+      "type": "toggle",
+      "default": "ON"
+    },
+    {
+      "key": "guide_directory",
+      "label": "Channels Folder",
+      "type": "directory_browser",
+      "default": "",
+      "description": "One subfolder per channel\nDefault: <Local Files folder>/TV Shows/TV Guide"
+    }
+  ]
+}

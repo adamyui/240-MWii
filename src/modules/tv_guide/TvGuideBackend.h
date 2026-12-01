@@ -1,0 +1,122 @@
+#pragma once
+
+#include <QObject>
+#include <QHash>
+#include <QString>
+#include <QStringList>
+#include <QVariant>
+#include <QVariantList>
+#include <QVariantMap>
+#include <QVector>
+
+class QProcess;
+
+// 240-MWii TV Guide: turns a folder of videos into always-on "channels".
+//
+//   <TV Guide folder>/<Channel>/…any subfolders…/videos
+//
+// Each channel gets a random schedule per day (seeded by channel + date, so it
+// is stable across restarts and new every day):
+//   • a long video gets a slot of its length rounded to the nearest half hour
+//     (min 30 min); if it runs over, it is cut at the slot end; if it's
+//     shorter, the rest of the slot is blank ("stand by")
+//   • short videos (< kShortMs) are packed into 30-minute blocks; leftover
+//     block time is blank
+// Durations come from ffprobe and are cached in <dataRoot>/tv_guide_durations.json
+// so only new files are probed. Times are epoch milliseconds (JS Date.now()).
+class TvGuideBackend : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool ready READ ready NOTIFY readyChanged)
+public:
+    explicit TvGuideBackend(const QString &appRoot, const QString &dataRoot,
+                            QObject *parent = nullptr);
+    ~TvGuideBackend() override;
+
+    bool ready() const { return m_ready; }
+
+    // (Re)scan the folder and probe new files; emits scanProgress, then
+    // readyChanged (or errorOccurred). Cheap when nothing changed.
+    Q_INVOKABLE void start();
+    Q_INVOKABLE QString guideRoot() const;
+
+    // [{ index, name }]
+    Q_INVOKABLE QVariantList channels() const;
+
+    // Programs overlapping [fromMs, toMs) for the guide grid; a block of shorts
+    // is one program. [{ start, end, title, subtitle, block }]
+    Q_INVOKABLE QVariantList programs(int channel, double fromMs, double toMs);
+
+    // What's on at atMs: { valid, blank, file, show, episode, title, start,
+    // playEnd, slotEnd, offsetSec, playSec, nextTitle, nextStart }
+    Q_INVOKABLE QVariantMap airingAt(int channel, double atMs);
+
+    // Grab a frame of what's airing right now (ffmpeg) → previewReady.
+    Q_INVOKABLE void requestPreview(int channel);
+
+public slots:
+    // Wired by AppCore::registerModule (by name): a new folder → rescan.
+    void onSettingChanged(const QString &moduleId, const QString &key, const QVariant &value);
+
+signals:
+    void readyChanged();
+    void scanProgress(int done, int total);
+    void errorOccurred(const QString &message);
+    void previewReady(int channel, const QString &url);
+
+private:
+    struct Video {
+        QString path;
+        QString show;      // first folder under the channel, or the file title
+        QString episode;   // cleaned file name
+        qint64  durMs = 0;
+    };
+    struct Channel {
+        QString name;
+        QVector<int> videos;   // indices into m_videos
+    };
+    // One scheduled airing: plays [start, playEnd), blank [playEnd, slotEnd).
+    struct Airing {
+        qint64 start = 0, playEnd = 0, slotEnd = 0;
+        int video = -1;
+        int block = -1;        // shorts block id (same id = same block), or -1
+    };
+
+    QString resolveRoot() const;
+    void loadCache();
+    void saveCache() const;
+    void probeNext();
+    void finishScan();
+    // By value (implicitly shared): a later call may rehash m_days.
+    QVector<Airing> daySchedule(int channel, qint64 atMs);
+    QVector<Airing> buildDay(int channel, qint64 dayStart, qint64 dayEnd) const;
+    int findAiring(const QVector<Airing> &day, qint64 atMs) const;
+    QString showTitle(int video) const;
+
+    static QString cleanName(const QString &fileName);
+
+    QString m_appRoot;
+    QString m_dataRoot;
+    QString m_root;
+    bool m_ready = false;
+    bool m_scanning = false;
+
+    QVector<Video>   m_videos;
+    QVector<Channel> m_channels;
+
+    // ffprobe cache: path → {size, mtime, durMs}
+    struct CacheEntry { qint64 size = 0; qint64 mtime = 0; qint64 durMs = 0; };
+    QHash<QString, CacheEntry> m_cache;
+    QStringList m_probeQueue;
+    int m_probeActive = 0;
+    int m_probeTotal = 0;
+    int m_probeDone = 0;
+
+    QHash<QString, QVector<Airing>> m_days;   // "channel|yyyy-MM-dd" → schedule
+
+    QProcess *m_preview = nullptr;
+    int m_previewSerial = 0;
+
+    static constexpr qint64 kHalfHourMs = 30LL * 60 * 1000;
+    static constexpr qint64 kShortMs    = 12LL * 60 * 1000;   // shorter → 30-min blocks
+    static constexpr int    kMaxProbes  = 2;
+};

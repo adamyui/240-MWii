@@ -27,6 +27,7 @@ sudo apt-get install -y \
     libqt6svg6 qt6-svg-dev qt6-svg-plugins qt6-wayland \
     libdrm-dev libxkbcommon-dev libssl-dev \
     libsdl2-dev \
+    ffmpeg \
     mpv
 
 # One compile job per ~1.5 GB of RAM (Qt/C++ files can each need close to
