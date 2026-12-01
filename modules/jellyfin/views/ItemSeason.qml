@@ -23,6 +23,10 @@ FocusScope {
     // Focus rows: 0 = play button, 1 = episode list
     property int focusRow: 0
 
+    // 240-MWii: poster beside the details (and, on show/season pages, a
+    // horizontal strip of tiles moved with Left/Right).
+    readonly property bool tiled: root.tilesUI
+
     Connections {
         target: jellyfinBackend
 
@@ -69,12 +73,12 @@ FocusScope {
 
     Keys.onUpPressed: {
         if (focusRow === 0) {
-            episodeList.currentIndex = episodes.length-1
+            if (!tiled) episodeList.currentIndex = episodes.length-1
             focusRow = 1
         } else {
             if (episodes.length === 0) return
             if (focusRow === 1) {
-                if (episodeList.currentIndex > 0) episodeList.currentIndex--
+                if (!tiled && episodeList.currentIndex > 0) episodeList.currentIndex--
                 else focusRow = 0
             }
         }
@@ -86,9 +90,20 @@ FocusScope {
             if (episodes.length > 0) focusRow = 1
         } else {
             if (episodes.length === 0) return
-            if (episodeList.currentIndex < episodes.length - 1) episodeList.currentIndex++
+            if (tiled) focusRow = 0
+            else if (episodeList.currentIndex < episodes.length - 1) episodeList.currentIndex++
             else episodeList.currentIndex = focusRow = 0
         }
+        episodeList.positionViewAtIndex(episodeList.currentIndex, ListView.Contain)
+    }
+    Keys.onLeftPressed: {
+        if (!tiled || focusRow !== 1 || episodeList.currentIndex <= 0) return
+        episodeList.currentIndex--
+        episodeList.positionViewAtIndex(episodeList.currentIndex, ListView.Contain)
+    }
+    Keys.onRightPressed: {
+        if (!tiled || focusRow !== 1 || episodeList.currentIndex >= episodes.length - 1) return
+        episodeList.currentIndex++
         episodeList.positionViewAtIndex(episodeList.currentIndex, ListView.Contain)
     }
     Keys.onReturnPressed: {
@@ -137,10 +152,10 @@ FocusScope {
         visible: !isLoading
         anchors.top: parent.top
         anchors.left: parent.left
-        anchors.topMargin: root.sh * 0.25 //120
-        anchors.leftMargin: root.sw * 0.115625 //74
-        width: root.sw * 0.76875 //492
-        height: root.sh * 0.525 //252
+        anchors.topMargin: seasonRoot.tiled ? root.sh * 0.2 : root.sh * 0.25 //120
+        anchors.leftMargin: seasonRoot.tiled ? root.sw * 0.1 : root.sw * 0.115625 //74
+        width: seasonRoot.tiled ? root.sw * 0.8 : root.sw * 0.76875 //492
+        height: seasonRoot.tiled ? root.sh * 0.64 : root.sh * 0.525 //252
         clip: true
 
         Row {
@@ -148,9 +163,32 @@ FocusScope {
             height: root.sh * 0.175 //84
             spacing: root.sw * 0.0375 //24
 
+            // 240-MWii poster
+            Rectangle {
+                visible: seasonRoot.tiled
+                height: parent.height
+                width: height / 1.5
+                color: Qt.rgba(0, 0, 0, 0.35)
+                border.width: Math.max(2, root.sh * 0.004)
+                border.color: root.tertiaryColor
+                Image {
+                    anchors.fill: parent
+                    anchors.margins: parent.border.width
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    sourceSize.width: Math.max(1, Math.round(width))
+                    sourceSize.height: Math.max(1, Math.round(height))
+                    // jellyfinBackend is a context property: guard it, it's null during teardown.
+                    source: (jellyfinBackend && seasonRoot.tiled && item.posterId)
+                            ? jellyfinBackend.image_url(item.posterId, item.posterTag || "", 200, 300) : ""
+                }
+            }
+
             // PLAY / RSUM button
             Rectangle {
                 id: playButton
+                function pointerHover() { seasonRoot.focusRow = 0 }
+                function pointerActivate() { seasonRoot.focusRow = 0; inputManager.triggerAction("select") }
                 color: focusRow === 0 ? root.accentColor : root.surfaceColor
                 border.color: focusRow === 0 ? root.accentColor : root.tertiaryColor
                 width: root.sw * 0.1875 //120
@@ -173,7 +211,10 @@ FocusScope {
 
             Column {
                 topPadding: root.sh * 0.0083333 //4
-                width: root.sw * 0.54375 //348
+                width: seasonRoot.tiled
+                       ? seasonDetails.parent.width - root.sw * 0.1875 - 2 * seasonDetails.spacing
+                         - seasonDetails.height / 1.5
+                       : root.sw * 0.54375 //348
                 spacing: root.sh * 0.0166667 //8
 
                 Text {
@@ -221,19 +262,37 @@ FocusScope {
         ListView {
             id: episodeList
             model: episodes
+            orientation: seasonRoot.tiled ? ListView.Horizontal : ListView.Vertical
+            // Width of one strip tile, from the strip height and artwork shape.
+            readonly property real tileWidth:
+                (height - root.sh * 0.098) / 0.5625 + root.sh * 0.024 + root.sh * 0.016
+            // The page owns the keys, so the pointer picks rows through these.
+            function pointerHover(i) { seasonRoot.focusRow = 1; currentIndex = i }
+            function pointerClick(i) { pointerHover(i); inputManager.triggerAction("select") }
             anchors.top: episodeListLabel.bottom
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.topMargin: root.sh * 0.0145833 //7
-            height: root.sh * 0.2916667 //140
+            height: seasonRoot.tiled ? root.sh * 0.36 : root.sh * 0.2916667 //140
             clip: true
 
             delegate: Item {
-                width: episodeList.width
-                height: root.sh * 0.0583333 //28
+                width: seasonRoot.tiled ? episodeList.tileWidth : episodeList.width
+                height: seasonRoot.tiled ? episodeList.height : root.sh * 0.0583333 //28
+
+                PosterTile {
+                    visible: seasonRoot.tiled
+                    anchors.fill: parent
+                    current: episodeList.currentIndex === index && focusRow === 1
+                    title: (modelData.index ? "E" + modelData.index + ": " : "") + (modelData.title || "")
+                    dimmed: modelData.played === true
+                    progress: (modelData.duration > 0 && modelData.viewOffset > 0) ? modelData.viewOffset / modelData.duration : 0
+                    imageSource: (jellyfinBackend && seasonRoot.tiled && modelData.thumbId) ? jellyfinBackend.image_url(modelData.thumbId, modelData.thumbTag || "", 320, 180) : ""
+                }
 
                 Item {
                     id: textClip
+                    visible: !seasonRoot.tiled
                     width: Math.min(rowText.implicitWidth, episodeList.width)
                     height: parent.height
                     clip: true
@@ -266,7 +325,7 @@ FocusScope {
                     }
 
                     SequentialAnimation {
-                        running: (episodeList.currentIndex === index) &&
+                        running: !seasonRoot.tiled && (episodeList.currentIndex === index) &&
                                  (focusRow === 1) &&
                                  (rowText.implicitWidth > textClip.width)
                         loops: Animation.Infinite

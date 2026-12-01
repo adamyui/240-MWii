@@ -19,6 +19,10 @@ FocusScope {
     // Focus rows: 0=play button, 1=audio, 2=subtitles
     property int focusRow: 0
 
+    // 240-MWii: poster beside the details (and, on show/season pages, a
+    // horizontal strip of tiles moved with Left/Right).
+    readonly property bool tiled: root.tilesUI
+
     // True from when PLAY is pressed until we navigate to the Player (or error out).
     property bool isLaunching: false
 
@@ -402,10 +406,10 @@ FocusScope {
         visible: detail !== null
         anchors.top: parent.top
         anchors.left: parent.left
-        anchors.topMargin: root.sh * 0.25 //120
-        anchors.leftMargin: root.sw * 0.115625 //74
-        width: root.sw * 0.76875 //492
-        height: root.sh * 0.525 //252
+        anchors.topMargin: detailRoot.tiled ? root.sh * 0.2 : root.sh * 0.25 //120
+        anchors.leftMargin: detailRoot.tiled ? root.sw * 0.1 : root.sw * 0.115625 //74
+        width: detailRoot.tiled ? root.sw * 0.8 : root.sw * 0.76875 //492
+        height: detailRoot.tiled ? root.sh * 0.64 : root.sh * 0.525 //252
         clip: true
 
         Row {
@@ -413,9 +417,32 @@ FocusScope {
             height: root.sh * 0.35 //168
             spacing: root.sw * 0.0375 //24
 
+            // 240-MWii poster
+            Rectangle {
+                visible: detailRoot.tiled
+                height: parent.height
+                width: height / 1.5
+                color: Qt.rgba(0, 0, 0, 0.35)
+                border.width: Math.max(2, root.sh * 0.004)
+                border.color: root.tertiaryColor
+                Image {
+                    anchors.fill: parent
+                    anchors.margins: parent.border.width
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    sourceSize.width: Math.max(1, Math.round(width))
+                    sourceSize.height: Math.max(1, Math.round(height))
+                    // jellyfinBackend is a context property: guard it, it's null during teardown.
+                    source: (jellyfinBackend && detailRoot.tiled && item.posterId)
+                            ? jellyfinBackend.image_url(item.posterId, item.posterTag || "", 200, 300) : ""
+                }
+            }
+
             // PLAY / RSUM button
             Rectangle {
                 id: playButton
+                function pointerHover() { detailRoot.focusRow = 0 }
+                function pointerActivate() { detailRoot.focusRow = 0; inputManager.triggerAction("select") }
                 color: focusRow === 0 ? root.accentColor : root.surfaceColor
                 border.color: focusRow === 0 ? root.accentColor : root.tertiaryColor
                 width: root.sw * 0.1875 //120
@@ -433,7 +460,10 @@ FocusScope {
 
             Column {
                 topPadding: root.sh * 0.0083333 //4
-                width: root.sw * 0.54375 //348
+                width: detailRoot.tiled
+                       ? itemDetails.parent.width - root.sw * 0.1875 - 2 * itemDetails.spacing
+                         - itemDetails.height / 1.5
+                       : root.sw * 0.54375 //348
                 spacing: root.sh * 0.0166667 //8
 
                 // Name
@@ -523,6 +553,8 @@ FocusScope {
         // AUDIO row
         Item {
             id: audioRow
+            function pointerHover() { detailRoot.focusRow = 1 }
+            function pointerActivate() { detailRoot.focusRow = 1; inputManager.triggerAction("right") }
             visible: detail && detail.audioStreams && detail.audioStreams.length > 0
             anchors.top: pbSettingsLabel.bottom
             anchors.left: parent.left
@@ -604,6 +636,8 @@ FocusScope {
         // SUBTITLES row
         Item {
             id: subtitleRow
+            function pointerHover() { detailRoot.focusRow = 2 }
+            function pointerActivate() { detailRoot.focusRow = 2; inputManager.triggerAction("right") }
             visible: detail && detail.subtitleStreams && detail.subtitleStreams.length > 0
             anchors.top: audioRow.bottom
             anchors.left: parent.left

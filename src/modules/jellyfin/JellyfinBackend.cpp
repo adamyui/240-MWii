@@ -487,6 +487,17 @@ void JellyfinBackend::quick_connect_cancel() {
 // Item formatting
 // ---------------------------------------------------------------------------
 
+QString JellyfinBackend::image_url(const QString &itemId, const QString &tag,
+                                   int width, int height) const {
+    if (itemId.isEmpty() || m_serverUrl.isEmpty()) return QString();
+    QString url = m_serverUrl + QStringLiteral("/Items/") + itemId
+                + QStringLiteral("/Images/Primary?fillWidth=%1&fillHeight=%2&quality=85")
+                      .arg(width).arg(height);
+    if (!tag.isEmpty())
+        url += QStringLiteral("&tag=") + QString::fromLatin1(QUrl::toPercentEncoding(tag));
+    return url;
+}
+
 QVariantMap JellyfinBackend::formatItem(const QJsonObject &item) const {
     QJsonObject userData = item["UserData"].toObject();
     QJsonObject imageTags = item["ImageTags"].toObject();
@@ -573,6 +584,27 @@ QVariantMap JellyfinBackend::formatItem(const QJsonObject &item) const {
                                 ? item["Album"].toString()
                                 : item["SeriesName"].toString();
     map["imageTag"]        = imageTags["Primary"].toString();
+    // 240-MWii tiles. "thumb" = the item's own Primary image (an episode's is a
+    // 16:9 still); "poster" = the 2:3 artwork that best represents it, so an
+    // episode in a mixed list (Continue Watching, Up Next) shows its show.
+    map["thumbId"]         = imageTags.contains("Primary") ? item["Id"].toString() : QString();
+    map["thumbTag"]        = imageTags["Primary"].toString();
+    {
+        const QString type = item["Type"].toString();
+        QString pid, ptag;
+        if (type == QLatin1String("Episode") && !item["SeriesPrimaryImageTag"].toString().isEmpty()) {
+            pid  = item["SeriesId"].toString();
+            ptag = item["SeriesPrimaryImageTag"].toString();
+        } else if (imageTags.contains("Primary")) {
+            pid  = item["Id"].toString();
+            ptag = imageTags["Primary"].toString();
+        } else if (type == QLatin1String("Season") && !item["SeriesId"].toString().isEmpty()) {
+            pid  = item["SeriesId"].toString();
+            ptag = item["SeriesPrimaryImageTag"].toString();
+        }
+        map["posterId"]  = pid;
+        map["posterTag"] = ptag;
+    }
     map["mediaSourceId"]   = mediaSource["Id"].toString();
     map["audioStreams"]    = audioStreams;
     map["subtitleStreams"]= subtitleStreams;
@@ -616,6 +648,9 @@ void JellyfinBackend::load_libraries() {
                 {"itemId",         libId},
                 {"title",          item["Name"].toString().toUpper()},
                 {"collectionType", item["CollectionType"].toString()},
+                // Library artwork (Jellyfin makes one per library)
+                {"thumbId",        item["ImageTags"].toObject().contains("Primary") ? libId : QString()},
+                {"thumbTag",       item["ImageTags"].toObject()["Primary"].toString()},
             });
         }
 

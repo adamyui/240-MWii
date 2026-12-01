@@ -171,38 +171,52 @@ FocusScope {
     }
 
     // Body
-    ListView {
+    TileGrid {
         id: categoryList
+        // Text tiles: these are groups, not media.
+        tileColumns: 3
+        tileImageAspect: 0
         model: categories
         anchors.top: parent.top
         anchors.left: parent.left
-        anchors.topMargin: root.sh * 0.25 //120
-        anchors.leftMargin: root.sw * 0.115625 //74
-        width: root.sw * 0.76875 //492
-        height: root.sh * 0.525 //252
+        // Tiles use a taller, wider area than the original row list.
+        anchors.topMargin: categoryList.tiled ? root.sh * 0.2 : root.sh * 0.25 //120
+        anchors.leftMargin: categoryList.tiled ? root.sw * 0.1 : root.sw * 0.115625 //74
+        width: categoryList.tiled ? root.sw * 0.8 : root.sw * 0.76875 //492
+        height: categoryList.tiled ? root.sh * 0.64 : root.sh * 0.525 //252
         clip: true
         focus: true
 
         Keys.onUpPressed: {
-            if (count === 0) return
+            if (count === 0 || gridUp()) return
             if (currentIndex > 0) currentIndex--
             else currentIndex = count - 1
             categoryList.positionViewAtIndex(categoryList.currentIndex, ListView.Contain)
         }
         Keys.onDownPressed: {
-            if (count === 0) return
+            if (count === 0 || gridDown()) return
             if (currentIndex < count - 1) currentIndex++
             else currentIndex = 0
             categoryList.positionViewAtIndex(categoryList.currentIndex, ListView.Contain)
         }
+        Keys.onLeftPressed: gridLeft()
+        Keys.onRightPressed: gridRight()
         Keys.onReturnPressed: boxsetRoot.selectCategory()
 
         delegate: Item {
-            width: categoryList.width
-            height: root.sh * 0.0583333 //28
+            width: categoryList.cellWidth
+            height: categoryList.cellHeight
+
+            PosterTile {
+                visible: categoryList.tiled
+                anchors.fill: parent
+                current: categoryList.currentIndex === index
+                title: (modelData.label || "") + " (" + (modelData.items ? modelData.items.length : 0) + ")"
+            }
 
             Item {
                 id: textClip
+                visible: !categoryList.tiled
                 width: Math.min(rowText.implicitWidth, categoryList.width)
                 height: parent.height
                 clip: true

@@ -17,6 +17,10 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   after 4 seconds without movement.
 - **Tile home screen.** The main menu shows each module's icon as a large
   tile, with a clickable Settings button.
+- **Jellyfin in tiles too.** Library artwork, poster grids (watched items
+  dimmed, resume bars), and show/season pages with the poster plus a strip
+  of season posters or episode stills. Images are resized by your Jellyfin
+  server, the same way Plex does it.
 - **Rearrange the home screen.** Press **X** on a controller (Y works too,
   for Nintendo-style layouts), or **M** on a keyboard, to pick up a tile.
   Move to where you want it: the tile you are on slides right to open a

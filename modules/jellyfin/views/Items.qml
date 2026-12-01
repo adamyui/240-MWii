@@ -231,20 +231,26 @@ FocusScope {
     }
 
     // Body — Plex-style text list
-    ListView {
+    TileGrid {
         id: itemList
+        // 240-MWii: poster grid
+        tileColumns: 5
+        tileImageAspect: 1.5
         model: items
         opacity: letterNavActive ? 0.3 : 1
         anchors.top: parent.top
         anchors.left: parent.left
-        anchors.topMargin: root.sh * 0.25 //120
-        anchors.leftMargin: root.sw * 0.115625 //74
-        width: showLetterNav ? root.sw * 0.671875 : root.sw * 0.76875 //430 or 492
-        height: root.sh * 0.525 //252
+        // Tiles use a taller, wider area than the original row list.
+        anchors.topMargin: tiled ? root.sh * 0.2 : root.sh * 0.25 //120
+        anchors.leftMargin: tiled ? root.sw * 0.08 : root.sw * 0.115625 //74
+        width: tiled ? (showLetterNav ? root.sw * 0.77 : root.sw * 0.84)
+                     : (showLetterNav ? root.sw * 0.671875 : root.sw * 0.76875) //430 or 492
+        height: tiled ? root.sh * 0.64 : root.sh * 0.525 //252
         clip: true
         focus: true
         Keys.onUpPressed: {
             if (count === 0) return
+            if (gridUp()) { itemListRoot.syncLetterToItem(); return }
             if (currentIndex > 0) {
                 currentIndex--
                 itemListRoot.syncLetterToItem()
@@ -258,6 +264,7 @@ FocusScope {
         }
         Keys.onDownPressed: {
             if (count === 0) return
+            if (gridDown()) { itemListRoot.syncLetterToItem(); return }
             if (currentIndex < count - 1) {
                 currentIndex++
                 itemListRoot.syncLetterToItem()
@@ -271,6 +278,18 @@ FocusScope {
         }
         Keys.onReturnPressed: itemListRoot.selectItem()
         Keys.onPressed: function(event) {
+            // 240-MWii: Left/Right move through the grid first; Right from the
+            // right-hand column still opens the letter panel.
+            if (event.key === Qt.Key_Left && itemList.gridLeft()) {
+                itemListRoot.syncLetterToItem()
+                event.accepted = true
+                return
+            }
+            if (event.key === Qt.Key_Right && itemList.gridRight()) {
+                itemListRoot.syncLetterToItem()
+                event.accepted = true
+                return
+            }
             // Right hands focus to the letter panel, synced to the current letter.
             if (event.key === Qt.Key_Right && showLetterNav && letterIndex.length > 0) {
                 itemListRoot.syncLetterToItem()
@@ -281,11 +300,26 @@ FocusScope {
         }
 
         delegate: Item {
-            width: itemList.width
-            height: root.sh * 0.0583333 //28
+            width: itemList.cellWidth
+            height: itemList.cellHeight
+
+            PosterTile {
+                visible: itemList.tiled
+                anchors.fill: parent
+                current: itemList.currentIndex === index && !letterNavActive
+                title: (modelData.type === "episode" && modelData.grandparentTitle)
+                       ? modelData.grandparentTitle + " S" + modelData.parentIndex + "E" + modelData.index
+                       : (modelData.title || "")
+                dimmed: modelData.played === true
+                progress: (modelData.duration > 0 && modelData.viewOffset > 0)
+                          ? modelData.viewOffset / modelData.duration : 0
+                // jellyfinBackend is a context property: guard it, it's null during teardown.
+                imageSource: (jellyfinBackend && itemList.tiled && modelData.posterId) ? jellyfinBackend.image_url(modelData.posterId, modelData.posterTag || "", 200, 300) : ""
+            }
 
             Item {
                 id: textClip
+                visible: !itemList.tiled
                 width: Math.min(rowText.implicitWidth, itemList.width)
                 height: parent.height
                 clip: true
@@ -321,7 +355,7 @@ FocusScope {
                 }
 
                 SequentialAnimation {
-                    running: (itemList.currentIndex === index) &&
+                    running: !itemList.tiled && (itemList.currentIndex === index) &&
                              (rowText.implicitWidth > textClip.width)
                     loops: Animation.Infinite
                     onRunningChanged: if (!running) rowText.x = 0

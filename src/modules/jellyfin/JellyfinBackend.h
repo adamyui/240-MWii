@@ -28,6 +28,11 @@ public:
     Q_INVOKABLE void quick_connect_cancel();
 
     // Browse
+    // 240-MWii tiles: sized URL of an item's Primary image (server-side resize,
+    // so the Pi downloads only tile-sized pictures). Empty id → empty URL.
+    // Jellyfin serves images without auth, so no token goes in the URL.
+    Q_INVOKABLE QString image_url(const QString &itemId, const QString &tag,
+                                  int width, int height) const;
     Q_INVOKABLE void load_libraries();
     Q_INVOKABLE void load_items(const QString &parentId, const QString &includeTypes, const QString &sortBy);
     Q_INVOKABLE void load_item_detail(const QString &itemId);
