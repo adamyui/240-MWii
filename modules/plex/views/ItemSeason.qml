@@ -378,7 +378,7 @@ FocusScope {
             orientation: seasonRoot.tiled ? ListView.Horizontal : ListView.Vertical
             // Width of one strip tile, from the strip height and artwork shape.
             readonly property real tileWidth:
-                (height - root.sh * 0.098) / 0.5625 + root.sh * 0.024 + root.sh * 0.016
+                (height - root.sh * 0.098) / 0.75 + root.sh * 0.024 + root.sh * 0.016
             // The page owns the keys, so the pointer picks rows through these.
             function pointerHover(i) { seasonRoot.focusRow = 2; currentIndex = i }
             function pointerClick(i) { pointerHover(i); inputManager.triggerAction("select") }

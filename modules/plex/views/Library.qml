@@ -80,6 +80,7 @@ FocusScope {
         // Text tiles: these are menu choices, not media.
         tileColumns: 3
         tileImageAspect: 0
+        textTileAspect: 0.75   // 4:3
         model: menuItems
         anchors.top: parent.top
         anchors.left: parent.left

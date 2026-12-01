@@ -233,9 +233,9 @@ FocusScope {
     // Body — Plex-style text list
     TileGrid {
         id: itemList
-        // 240-MWii: poster grid
-        tileColumns: 5
-        tileImageAspect: 1.5
+        // 240-MWii: 3 across, 4:3 tiles; posters sit whole inside.
+        tileColumns: 3
+        tileImageAspect: 0.75
         model: items
         opacity: letterNavActive ? 0.3 : 1
         anchors.top: parent.top
@@ -307,6 +307,7 @@ FocusScope {
                 visible: itemList.tiled
                 anchors.fill: parent
                 current: itemList.currentIndex === index && !letterNavActive
+                fitImage: true   // 2:3 posters shown whole in the 4:3 tile
                 title: (modelData.type === "episode" && modelData.grandparentTitle)
                        ? modelData.grandparentTitle + " S" + modelData.parentIndex + "E" + modelData.index
                        : (modelData.title || "")

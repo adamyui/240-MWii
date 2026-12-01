@@ -499,8 +499,10 @@ FocusScope {
     TileGrid {
         id: itemList
         model: rows
-        tileColumns: itemListRoot.posterList ? 5 : 3
-        tileImageAspect: itemListRoot.posterList ? 1.5 : 0
+        // 3 across, 4:3 tiles; posters sit whole inside (see fitImage below).
+        tileColumns: 3
+        tileImageAspect: itemListRoot.posterList ? 0.75 : 0
+        textTileAspect: 0.75
         opacity: letterNavActive ? 0.3 : 1
         anchors.top: parent.top
         anchors.left: parent.left
@@ -568,6 +570,7 @@ FocusScope {
                 visible: itemList.tiled
                 anchors.fill: parent
                 current: itemList.currentIndex === index && !letterNavActive
+                fitImage: true   // 2:3 posters shown whole in the 4:3 tile
                 title: itemListRoot.rowLabel(modelData)
                 dimmed: moduleRoot.isWatched(modelData)
                 progress: (modelData.duration > 0 && modelData.viewOffset > 0)

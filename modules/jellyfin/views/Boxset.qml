@@ -176,6 +176,7 @@ FocusScope {
         // Text tiles: these are groups, not media.
         tileColumns: 3
         tileImageAspect: 0
+        textTileAspect: 0.75   // 4:3
         model: categories
         anchors.top: parent.top
         anchors.left: parent.left

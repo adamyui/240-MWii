@@ -17,6 +17,9 @@ Item {
     property bool dimmed: false
     property real progress: 0
     property real margin: root.sh * 0.012
+    // true: show the whole image inside the tile (dark bars around it), for
+    // tall posters in a 4:3 tile. false: fill the tile, cropping the edges.
+    property bool fitImage: false
 
     readonly property bool hasImage: imageSource !== ""
     readonly property bool imageReady: img.status === Image.Ready
@@ -52,7 +55,7 @@ Item {
                 anchors.fill: parent
                 source: tile.imageSource
                 visible: tile.imageReady
-                fillMode: Image.PreserveAspectCrop
+                fillMode: tile.fitImage ? Image.PreserveAspectFit : Image.PreserveAspectCrop
                 asynchronous: true
                 cache: true
                 smooth: true
@@ -88,24 +91,50 @@ Item {
             }
         }
 
-        // Label under artwork
-        Text {
+        // Label under artwork. A title too long for the tile scrolls on the
+        // highlighted tile (pause, scroll to the end, pause, back), like the
+        // row lists' marquee; other tiles end it with "…".
+        Item {
+            id: labelClip
             visible: tile.hasImage
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
-            anchors.leftMargin: root.sw * 0.006
-            anchors.rightMargin: root.sw * 0.006
+            anchors.leftMargin: root.sw * 0.008
+            anchors.rightMargin: root.sw * 0.008
             height: tile.labelHeight
-            verticalAlignment: Text.AlignVCenter
-            horizontalAlignment: Text.AlignHCenter
-            elide: Text.ElideRight
-            text: tile.title
-            color: tile.current ? root.surfaceColor : root.primaryColor
+            clip: true
             opacity: (tile.dimmed && !tile.current) ? 0.6 : 1.0
-            font.family: root.globalFont
-            font.capitalization: Font.AllUppercase
-            font.pixelSize: root.sh * 0.03
+
+            Text {
+                id: label
+                readonly property bool overflow: implicitWidth > labelClip.width
+                readonly property bool scrolling: overflow && tile.current
+                property real scroll: 0
+                anchors.verticalCenter: parent.verticalCenter
+                x: (overflow ? 0 : (labelClip.width - implicitWidth) / 2) - scroll
+                width: (overflow && !scrolling) ? labelClip.width : implicitWidth
+                elide: (overflow && !scrolling) ? Text.ElideRight : Text.ElideNone
+                text: tile.title
+                color: tile.current ? root.surfaceColor : root.primaryColor
+                font.family: root.globalFont
+                font.capitalization: Font.AllUppercase
+                font.pixelSize: root.sh * 0.03
+            }
+
+            SequentialAnimation {
+                running: label.scrolling && labelClip.visible
+                loops: Animation.Infinite
+                onRunningChanged: if (!running) label.scroll = 0
+                PauseAnimation { duration: 1200 }
+                NumberAnimation {
+                    target: label; property: "scroll"
+                    to: Math.max(0, label.implicitWidth - labelClip.width)
+                    duration: Math.max(1, label.implicitWidth - labelClip.width) * 20
+                }
+                PauseAnimation { duration: 1500 }
+                PropertyAction { target: label; property: "scroll"; value: 0 }
+            }
         }
     }
 }

@@ -25,6 +25,8 @@ GridView {
     // Artwork height / width for image tiles (1.5 = movie poster, 0.5625 =
     // 16:9 still). 0 = text tiles (no artwork).
     property real tileImageAspect: 1.5
+    // Height / width of text tiles (tileImageAspect 0).
+    property real textTileAspect: 0.6
     property real rowHeight: root.sh * 0.0583333 //28
     readonly property real tileMargin: root.sh * 0.012
     readonly property real tileLabelHeight: root.sh * 0.05
@@ -35,7 +37,7 @@ GridView {
     cellHeight: {
         if (!tiled) return rowHeight
         var inner = cellWidth - 2 * tileMargin
-        if (tileImageAspect <= 0) return Math.round(cellWidth * 0.6)
+        if (tileImageAspect <= 0) return Math.round(cellWidth * textTileAspect)
         return Math.round(inner * tileImageAspect + tileLabelHeight + 2 * tileMargin)
     }
 

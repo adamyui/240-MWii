@@ -165,7 +165,7 @@ FocusScope {
         model: extras
         // 240-MWii: 16:9 stills from each extra.
         tileColumns: 3
-        tileImageAspect: 0.5625
+        tileImageAspect: 0.75   // 4:3
         rowHeight: root.sh * 0.075 //36
         anchors.top: parent.top
         anchors.left: parent.left

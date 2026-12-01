@@ -72,7 +72,7 @@ FocusScope {
         id: libraryList
         // Library artwork, 16:9
         tileColumns: 3
-        tileImageAspect: 0.5625
+        tileImageAspect: 0.75   // 4:3
         model: libraries
         anchors.top: parent.top
         anchors.left: parent.left
