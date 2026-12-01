@@ -95,6 +95,35 @@ set_key system_directory "$HOME/.config/retroarch/system"
 set_key input_menu_toggle_gamepad_combo 4   # Start + Select opens the menu
 set_key config_save_on_exit true
 
+# ── Controller profiles + game databases ──────────────────────────────────────
+# What RetroArch's Online Updater would download; Debian's package lacks them.
+#   autoconfig    button layouts per controller model — without one RetroArch
+#                 sees a pad (e.g. an 8BitDo 2.4 GHz receiver) but ignores it
+#   database-rdb  game checksums — "Scan Directory" needs them to recognise
+#                 ROMs and build per-system playlists
+RA_HOME="$HOME/.config/retroarch"
+sudo apt-get install -y curl unzip >/dev/null
+fetch_asset() {   # fetch_asset NAME DEST
+    local url="https://buildbot.libretro.com/assets/frontend/$1.zip" tmp
+    tmp=$(mktemp -d)
+    if curl -fsSL --retry 2 -o "$tmp/asset.zip" "$url"; then
+        mkdir -p "$2"
+        unzip -oq "$tmp/asset.zip" -d "$2"
+        echo "  downloaded $1"
+    else
+        echo "  could not download $1 (skipped; check the network and run again)"
+    fi
+    rm -rf "$tmp"
+}
+echo "Downloading controller profiles and game databases..."
+fetch_asset autoconfig   "$RA_HOME/autoconfig"
+fetch_asset database-rdb "$RA_HOME/database/rdb"
+set_key joypad_autoconfig_dir "$RA_HOME/autoconfig"
+set_key input_autodetect_enable true
+set_key content_database_path "$RA_HOME/database/rdb"
+set_key playlist_directory "$RA_HOME/playlists"
+mkdir -p "$RA_HOME/playlists"
+
 # ── Home-screen tile ──────────────────────────────────────────────────────────
 mkdir -p "$SCRIPTS_DIR"
 cp scripts/retroarch/retroarch.sh  "$SCRIPTS_DIR/retroarch.sh"

@@ -289,3 +289,33 @@ bash scripts/make-thumbnails.sh "/mnt/ssd/media/TV Shows"  # or one folder
 It saves `<video>-thumb.jpg` beside each video that has no artwork, and
 skips movies with a poster. Run it again after adding files: only new
 videos are processed. Install ffmpeg once if asked.
+
+### Controller not working in RetroArch / Scan makes no playlists
+
+Debian's RetroArch lacks two sets of files its Online Updater normally
+provides. `setup-retroarch.sh` (version from 2026-11-30 on) downloads both:
+
+- **Controller profiles.** Without them RetroArch ignores pads, such as an
+  8BitDo 2.4 GHz receiver, even though 240-MP's menus work.
+- **Game databases.** *Scan Directory* needs them to recognise ROMs and
+  build per-system playlists.
+
+```bash
+cd ~/240-MWii && git pull
+bash scripts/setup-retroarch.sh /mnt/ssd/roms
+bash scripts/retroarch-playlists.sh            # one playlist per system folder
+```
+
+`retroarch-playlists.sh` builds playlists from your folder names (`snes`,
+`genesis`, `gba`, `psx`, and common alternatives like `megadrive` or
+`sfc`) and sets each one's emulator. It needs no database match, so hacks
+and translations are listed too. Run it again after adding games, and quit
+RetroArch first.
+
+If a controller still isn't recognised, bind it once using the remote's
+keyboard. Arrows move, Enter selects, Backspace goes back. Go to
+**Settings → Input → Port 1 Controls → Set All Controls** and press each
+button as it asks. Then choose **Save Controller Profile**.
+
+On 8BitDo controllers, X-input mode (hold **X** while turning it on)
+matches the most common profile.
