@@ -215,7 +215,8 @@ FocusScope {
     }
     Text {
         visible: !isLoading && errorMessage !== ""
-        text: errorMessage
+        text: errorMessage + (itemsRoot.mode === "recommended"
+                              ? "\n\n" + root.hints.select + ": SIGN-IN STEPS" : "")
         color: root.tertiaryColor
         font.family: root.globalFont
         anchors.centerIn: parent
@@ -328,6 +329,12 @@ FocusScope {
         Keys.onReturnPressed: {
             if (wlOverlayVisible) {
                 applyWatchLaterChoice()
+                return
+            }
+            // Recommended failed (expired sign-in etc.): Select opens the
+            // sign-in steps.
+            if (itemsRoot.mode === "recommended" && itemsRoot.errorMessage !== "") {
+                navigateTo("SignIn.qml", {}, { currentIndex: 0 })
                 return
             }
             var selected = itemsRoot.items[itemList.currentIndex]

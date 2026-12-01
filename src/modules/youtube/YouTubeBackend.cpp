@@ -671,18 +671,41 @@ void YouTubeBackend::load_recommended(bool forceRefresh) {
             emit recommendedLoaded(videos);
             return;
         }
-        const QString err = QString::fromUtf8(proc->readAllStandardError()).toLower();
-        qWarning("[YouTube] Recommended fetch failed: %s", qPrintable(err.left(400)));
-        if (err.contains(QLatin1String("sign in")) || err.contains(QLatin1String("login"))
-            || err.contains(QLatin1String("cookies")) || proc->exitCode() == 0) {
-            emit recommendedFailed(QStringLiteral("YOUR YOUTUBE SIGN-IN HAS EXPIRED\n"
-                                                  "EXPORT A NEW COOKIES FILE\n"
-                                                  "SEE SIGN IN IN THE YOUTUBE MENU"));
-        } else {
-            emit recommendedFailed(QStringLiteral("COULD NOT LOAD RECOMMENDED\n"
-                                                  "CHECK YOUR NETWORK CONNECTION AND THAT\n"
-                                                  "YT-DLP IS INSTALLED AND UP TO DATE"));
+        const QString rawErr = QString::fromUtf8(proc->readAllStandardError());
+        const QString err = rawErr.toLower();
+        qWarning("[YouTube] Recommended fetch failed: %s", qPrintable(rawErr.left(600)));
+
+        // yt-dlp's own last ERROR line, shown under our message so the real
+        // cause is visible on the TV (e.g. an outdated yt-dlp).
+        QString detail;
+        const QStringList errLines = rawErr.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        for (auto it = errLines.crbegin(); it != errLines.crend(); ++it) {
+            if (it->trimmed().startsWith(QLatin1String("ERROR"))) {
+                detail = it->trimmed();
+                detail.remove(QRegularExpression(QStringLiteral("^ERROR:\\s*(\\[[^\\]]*\\]\\s*)*")));
+                if (detail.size() > 140) detail = detail.left(137) + QStringLiteral("...");
+                break;
+            }
         }
+        if (detail.isEmpty() && proc->exitStatus() != QProcess::NormalExit)
+            detail = QStringLiteral("yt-dlp timed out or was stopped");
+        const QString suffix = detail.isEmpty() ? QString() : QStringLiteral("\n\n") + detail;
+
+        QString message;
+        if (err.contains(QLatin1String("not a bot"))) {
+            message = QStringLiteral("YOUTUBE ASKED TO CONFIRM YOU'RE NOT A BOT\n"
+                                     "UPDATE YT-DLP, THEN EXPORT A FRESH COOKIES FILE");
+        } else if (err.contains(QLatin1String("sign in")) || err.contains(QLatin1String("login"))
+                   || err.contains(QLatin1String("logged in")) || err.contains(QLatin1String("cookies"))
+                   || (proc->exitStatus() == QProcess::NormalExit && proc->exitCode() == 0)) {
+            message = QStringLiteral("YOUR YOUTUBE SIGN-IN HAS EXPIRED\n"
+                                     "EXPORT A NEW COOKIES FILE");
+        } else {
+            message = QStringLiteral("COULD NOT LOAD RECOMMENDED\n"
+                                     "CHECK YOUR NETWORK CONNECTION AND THAT\n"
+                                     "YT-DLP IS INSTALLED AND UP TO DATE");
+        }
+        emit recommendedFailed(message + suffix);
     };
     connect(proc, &QProcess::finished, this, finish);
     connect(proc, &QProcess::errorOccurred, this,

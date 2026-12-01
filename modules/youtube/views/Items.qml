@@ -58,7 +58,7 @@ FocusScope {
             if (plStatus.ok) acct.push("Playlists")
             if (youtubeBackend.getWatchLater().length > 0) acct.push("Watch Later")
             if (youtubeBackend.getHistory().length > 0) acct.push("History")
-            if (!rec.signedIn) acct.push("Sign In")
+            acct.push(rec.signedIn ? "Sign In Again" : "Sign In")
             items = acct
             var r = navListState.currentIndex !== undefined ? navListState.currentIndex : 0
             itemList.currentIndex = Math.min(r, Math.max(0, items.length - 1))
@@ -191,7 +191,7 @@ FocusScope {
                 navigateTo("Subscriptions.qml", { mode: "recommended" }, state)
             else if (selected === "Search")
                 navigateTo("Search.qml", {}, state)
-            else if (selected === "Sign In")
+            else if (selected === "Sign In" || selected === "Sign In Again")
                 navigateTo("SignIn.qml", {}, state)
             else if (selected === "Subscriptions")
                 navigateTo("Subscriptions.qml", { mode: "feed" }, state)
