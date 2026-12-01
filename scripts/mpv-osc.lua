@@ -199,6 +199,20 @@ local function draw_text(ass, x, y, anchor, text, fs, fc, fa)
         anchor, x, y, fs, fc, fa, text))
 end
 
+-- Cut text to roughly max_w pixels at font size fs, ending in "...". Cuts on
+-- a UTF-8 character boundary so accented/CJK titles don't end in garbage.
+local function fit_text(text, max_w, fs)
+    local max_chars = math.floor(max_w / (fs * 0.62))
+    if max_chars < 4 or #text <= max_chars then return text end
+    local cut = max_chars - 3
+    while cut > 0 do
+        local b = text:byte(cut + 1)
+        if not b or b < 0x80 or b >= 0xC0 then break end   -- not a continuation byte
+        cut = cut - 1
+    end
+    return text:sub(1, cut) .. "..."
+end
+
 local function draw_menu()
     local ass = assdraw.ass_new()
     local ww, wh = mp.get_osd_size()
@@ -230,7 +244,16 @@ local function draw_menu()
     local info_lh  = math.floor(info_fs * 1.5)
     local info_y   = math.floor(wh * 0.125)
 
-    draw_text(ass, lm, info_y, 4, "AUDIO: " .. get_audio_str(), info_fs, C_WHITE, A_OPAQUE)
+    -- 240-MWii: YouTube passes osc-show-title=yes, so the first line names the
+    -- video (media-title, forced by the app) instead of the audio track.
+    local first_line
+    if mp.get_opt("osc-show-title") == "yes" then
+        first_line = "TITLE: " .. fit_text((mp.get_property("media-title", "") or ""):upper(),
+                                           bar_w - info_fs * 4, info_fs)
+    else
+        first_line = "AUDIO: " .. get_audio_str()
+    end
+    draw_text(ass, lm, info_y, 4, first_line, info_fs, C_WHITE, A_OPAQUE)
     if has_sub then
         draw_text(ass, lm, info_y + info_lh, 4, "SUBTITLE: " .. get_sub_str(),  info_fs, C_WHITE, A_OPAQUE)
     end

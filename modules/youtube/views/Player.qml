@@ -33,7 +33,15 @@ FocusScope {
     function doPlay(startMs) {
         overlayVisible = false
         lastStartMs = startMs
-        mpvController.loadAndPlay(videoUrl, startMs / 1000.0, 0, -2, [], [], false, -1, 0.0, "", false, "", false, [], 0.0, false, ytdlArgs)
+        // The player menu shows this video's title instead of the audio track.
+        // Built per play, since autoplay moves `item` on to the next video.
+        // Forced so it's right from the first frame; one argument each, so
+        // commas in a title can't break anything.
+        var args = ytdlArgs.slice()
+        if (item.title)
+            args.push("--force-media-title=" + item.title)
+        args.push("--script-opts-append=osc-show-title=yes")
+        mpvController.loadAndPlay(videoUrl, startMs / 1000.0, 0, -2, [], [], false, -1, 0.0, "", false, "", false, [], 0.0, false, args)
     }
 
     // Starting mpv runs synchronously and, on the Pi, immediately switches VT
