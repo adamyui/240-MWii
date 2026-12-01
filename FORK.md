@@ -17,6 +17,9 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   after 4 seconds without movement.
 - **Tile home screen.** The main menu shows each module's icon as a large
   tile, with a clickable Settings button.
+- **Playback status indicator** (top-right, all players): LOADING until the
+  first frame, BUFFERING nn% while waiting for data or on slow skips,
+  pause bars while paused, and a play triangle briefly on resume.
 - **Jellyfin in tiles too.** Library artwork, poster grids (watched items
   dimmed, resume bars), and show/season pages with the poster plus a strip
   of season posters or episode stills. Images are resized by your Jellyfin

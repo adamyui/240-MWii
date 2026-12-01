@@ -179,6 +179,14 @@ void MpvController::loadAndPlay(const QString &url, float startSeconds,
     if (m_hasMediaKeysScript)
         args << QString("--script=%1").arg(m_appRoot + "/scripts/mpv-media-keys.lua");
 
+    // 240-MWii: play / pause / buffering indicator on its own OSD overlay, for
+    // every player — but not the ambient background or photo slideshows.
+    {
+        const QString statusScript = m_appRoot + "/scripts/mpv-status.lua";
+        if (oscMode != "ambient" && !imageContent && QFile::exists(statusScript))
+            args << QString("--script=%1").arg(statusScript);
+    }
+
     // Screen saver Lua script — only loaded when the user has opted in via the
     // screensaver_timeout setting (a positive number of seconds; "OFF" parses
     // to 0 and disables). The timeout reaches the script via scriptOpts below.
