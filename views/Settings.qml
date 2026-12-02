@@ -19,6 +19,25 @@ FocusScope {
     property bool quitOverlayVisible: false
     property int quitChoiceIndex: 0
 
+    // VCR Display Brightness: Select on the row enters adjust mode, where
+    // Up/Down (the knob's turns) change the level; Select or Back leaves it.
+    readonly property int oledLevels: 16
+    property bool brightnessEditing: false
+
+    // Step the brightness row by delta and save it (config.json app.oled_brightness).
+    function stepBrightness(delta) {
+        var idx = settingsList.currentIndex
+        var row = settingsItems[idx]
+        if (!row || row.type !== "brightness") return
+        var v = Math.max(1, Math.min(oledLevels, row.value + delta))
+        if (v === row.value) return
+        var updated = settingsItems.slice()
+        updated[idx] = Object.assign({}, row, { value: v })
+        settingsItems = updated
+        settingsList.currentIndex = idx
+        appCore.save_setting("", row.key, String(v))
+    }
+
     // Quit overlay choices. Under the autostart service (headless RPi) the quit menu has an
     // "Reboot" option and an "Exit to Terminal" option that drops to a tty1 login without
     // powering off; those options are not needed on macOS/Desktop or when run by hand, so
@@ -155,6 +174,18 @@ FocusScope {
             moduleId: ""
         })
 
+        // VCR DISPLAY: brightness of the front-panel OLED (scripts/oled-clock.py
+        // watches config.json for app.oled_brightness, 1-16).
+        var ob = parseInt(appSettings["oled_brightness"])
+        items.push({
+            type: "brightness",
+            key: "oled_brightness",
+            label: "VCR Display Brightness",
+            value: isNaN(ob) ? settingsRoot.oledLevels : Math.max(1, Math.min(settingsRoot.oledLevels, ob)),
+            description: "Front-panel screen brightness\nSelect, then turn the knob (or use arrows) to adjust",
+            moduleId: ""
+        })
+
         // MODULES section — only show modules with has_settings
         var hasModuleSettings = false
         for (var i = 0; i < installedModules.length; i++) {
@@ -266,7 +297,9 @@ FocusScope {
         clip: true
         focus: true
 
+        // Knob clockwise sends Down, so Down/Right = brighter.
         Keys.onUpPressed: {
+            if (settingsRoot.brightnessEditing) { settingsRoot.stepBrightness(-1); return }
             if (currentIndex > 0) currentIndex-- 
             else {
                 currentIndex = settingsItems.length-1
@@ -277,6 +310,7 @@ FocusScope {
             settingsList.positionViewAtIndex(currentIndex, ListView.Contain)
         }
         Keys.onDownPressed: {
+            if (settingsRoot.brightnessEditing) { settingsRoot.stepBrightness(+1); return }
             if (currentIndex < count - 1) currentIndex++
             else currentIndex = 0
             while (settingsItems[currentIndex].type == "section") {
@@ -287,6 +321,7 @@ FocusScope {
 
         Keys.onLeftPressed: {
             var row = settingsItems[currentIndex]
+            if (row && row.type === "brightness") { settingsRoot.stepBrightness(-1); return }
             if (row && row.type === "list_single") {
                 var opts = row.options
                 var idx = opts.indexOf(row.value)
@@ -305,6 +340,7 @@ FocusScope {
 
         Keys.onRightPressed: {
             var row = settingsItems[currentIndex]
+            if (row && row.type === "brightness") { settingsRoot.stepBrightness(+1); return }
             if (row && row.type === "list_single") {
                 var opts = row.options
                 var idx = opts.indexOf(row.value)
@@ -323,6 +359,10 @@ FocusScope {
 
         Keys.onReturnPressed: {
             var row = settingsItems[currentIndex]
+            if (row && row.type === "brightness") {
+                settingsRoot.brightnessEditing = !settingsRoot.brightnessEditing
+                return
+            }
             // 240-MWii: Color Scheme opens the visual theme picker.
             if (row && row.key === "color_scheme" && root.tilesUI) {
                 settingsRoot.navigateTo("views/ThemePicker.qml",
@@ -360,6 +400,11 @@ FocusScope {
 
         Keys.onPressed: function(event) {
             if (event.key === Qt.Key_Escape || event.key === Qt.Key_Backspace || event.key === Qt.Key_Back) {
+                if (settingsRoot.brightnessEditing) {   // Back leaves adjust mode first
+                    settingsRoot.brightnessEditing = false
+                    event.accepted = true
+                    return
+                }
                 settingsRoot.goBack()
                 event.accepted = true
             }
@@ -402,6 +447,53 @@ FocusScope {
                     rightPadding: root.sw * 0.009375 //6
                     bottomPadding: root.sh * 0.00625 //3
                     font.pixelSize: root.sh * 0.05 //24
+                }
+
+                // Brightness bar (VCR Display Brightness row)
+                Row {
+                    id: brBar
+                    visible: modelData.type === "brightness"
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.right: parent.right
+                    anchors.rightMargin: root.sw * 0.009375 //6
+                    spacing: root.sw * 0.00625 //4
+                    property bool sel: settingsList.currentIndex === index
+                    property bool editing: sel && settingsRoot.brightnessEditing
+                    property color fg: sel ? root.surfaceColor : root.primaryColor
+                    property color dim: sel ? root.surfaceColor : root.tertiaryColor
+
+                    Text {
+                        text: "◄"
+                        color: parent.dim
+                        opacity: parent.editing && blink.on ? 0.3 : 1
+                        font.family: root.globalFont
+                        anchors.verticalCenter: parent.verticalCenter
+                        font.pixelSize: root.sh * 0.0375 //18
+                    }
+                    Row {
+                        id: brSegs
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: root.sw * 0.003125 //2
+                        Repeater {
+                            model: settingsRoot.oledLevels
+                            Rectangle {
+                                width: root.sw * 0.0109375 //7
+                                height: root.sh * 0.0333333 //16
+                                color: index < brSegs.level ? brBar.fg : "transparent"
+                                border.width: 1
+                                border.color: brBar.dim
+                            }
+                        }
+                        property int level: modelData.type === "brightness" ? modelData.value : 0
+                    }
+                    Text {
+                        text: "►"
+                        color: parent.dim
+                        opacity: parent.editing && blink.on ? 0.3 : 1
+                        font.family: root.globalFont
+                        anchors.verticalCenter: parent.verticalCenter
+                        font.pixelSize: root.sh * 0.0375 //18
+                    }
                 }
 
                 // Value / arrow indicator
@@ -449,6 +541,16 @@ FocusScope {
         }
     }
 
+    // Blinks the brightness row's arrows while adjusting.
+    Timer {
+        id: blink
+        property bool on: false
+        interval: 400; repeat: true
+        running: settingsRoot.brightnessEditing
+        onTriggered: on = !on
+        onRunningChanged: on = false
+    }
+
     // --- HELP TEXT --- (shown when a focused row has a description)
     Rectangle {
         id: rowHelpBackground
@@ -465,7 +567,10 @@ FocusScope {
         clip: true
         Text {
             id: rowHelp
-            text: (rowHelpBackground.currentRow && rowHelpBackground.currentRow.description) || ""
+            text: settingsRoot.brightnessEditing
+                  ? "TURN THE KNOB OR USE ARROWS TO ADJUST
+" + root.hints.select + " OR " + root.hints.back + ": DONE"
+                  : (rowHelpBackground.currentRow && rowHelpBackground.currentRow.description) || ""
             color: root.primaryColor
             font.family: root.globalFont
             font.pixelSize: root.sh * 0.0291667 //14

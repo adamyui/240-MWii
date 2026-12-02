@@ -2,11 +2,12 @@
 """OLED status for 240-MP.
 Idle: clock and date.  Video playing: VHS tape with spinning reels and a VCR counter.
 Tape moves from the left reel to the right reel as the video progresses.
-Brightness: the knob script (240mp-knob) sends commands to CONTROL_SOCKET
-when the knob is double-clicked into brightness mode; the level is saved
-across restarts. Test from a shell:
+Brightness: set in 240-MP under Settings > VCR Display Brightness, which saves
+app.oled_brightness (1-16) to 240-MP's config.json; this script watches that
+file and applies changes right away. Commands on CONTROL_SOCKET work too:
     python3 -c 'import socket;s=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM);s.sendto(b"down","/tmp/240mp-oled.sock")'
 """
+import glob
 import json
 import math
 import os
@@ -35,6 +36,22 @@ CONTROL_SOCKET = "/tmp/240mp-oled.sock"
 LEVELS = 16                          # brightness steps, 1..LEVELS
 BRIGHTNESS_FILE = os.path.expanduser("~/oled/brightness")
 OVERLAY_SECONDS = 1.5                # bar stays up this long after a step outside brightness mode
+CONFIG_POLL_SECONDS = 0.1            # how often to check 240-MP's config.json
+
+
+def find_config():
+    """240-MP's config.json (it lives in the home of whoever runs 240-MP,
+    which may not be the user running this script)."""
+    env = os.environ.get("CONFIG_240MP")
+    if env:
+        return env
+    candidates = [os.path.expanduser("~/.local/share/240-MP/config.json")]
+    candidates += sorted(glob.glob("/home/*/.local/share/240-MP/config.json"))
+    candidates.append("/root/.local/share/240-MP/config.json")
+    for c in candidates:
+        if os.path.exists(c):
+            return c
+    return candidates[0]
 
 
 def font(size):
@@ -120,6 +137,19 @@ class Brightness:
         self._save(level)
 
 
+    def set_level(self, level, show=True):
+        """Jump to `level` (from the 240-MP setting); shows the bar if it changed."""
+        level = min(max(level, 1), LEVELS)
+        with self.lock:
+            if level == self.level:
+                return
+            self.level = level
+            self.screen_on = True
+            if show:
+                self.shown_until = time.monotonic() + OVERLAY_SECONDS
+            self.dirty = True
+        self.wake.set()
+
     def set_mode(self, on):
         with self.lock:
             self.mode = on
@@ -130,6 +160,42 @@ class Brightness:
 
     def showing(self):
         return self.screen_on and (self.mode or time.monotonic() < self.shown_until)
+
+
+def read_setting(path):
+    """app.oled_brightness from 240-MP's config.json, or None."""
+    try:
+        with open(path) as f:
+            return int(json.load(f).get("app", {}).get("oled_brightness"))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
+def start_config_watch(bright):
+    """Follow the Settings > VCR Display Brightness value (background thread)."""
+    path = find_config()
+    level = read_setting(path)
+    if level is not None:
+        bright.set_level(level, show=False)   # the setting wins over the saved file
+
+    def loop():
+        last = None
+        while True:
+            try:
+                st = os.stat(path)
+                stamp = (st.st_mtime_ns, st.st_size)
+            except OSError:
+                stamp = None
+            if stamp != last:
+                last = stamp
+                v = read_setting(path)
+                if v is not None:
+                    bright.set_level(v)
+                elif stamp is not None:
+                    last = None      # maybe caught mid-write: read again next time
+            time.sleep(CONFIG_POLL_SECONDS)
+
+    threading.Thread(target=loop, daemon=True).start()
 
 
 def start_control(bright):
@@ -319,7 +385,11 @@ def main():
     device = ssd1306(i2c(port=1, address=0x3C), width=WIDTH, height=HEIGHT, rotate=2)
 
     bright = Brightness()
-    control = start_control(bright)   # noqa: F841 -- keep the socket open
+    start_config_watch(bright)
+    try:
+        control = start_control(bright)   # noqa: F841 -- keep the socket open
+    except OSError as e:
+        print(f"oled-clock: control socket disabled ({e})", file=sys.stderr, flush=True)
 
     status, last_poll, angle = None, 0.0, 0.0
     while True:

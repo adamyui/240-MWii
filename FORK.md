@@ -391,3 +391,20 @@ By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
 - **Watching** joins the program at the point it's airing, like live TV,
   then continues with the schedule. Blank time shows STAND BY with a
   countdown to the next program. **Back** returns to the guide.
+
+## VCR Display (front-panel OLED)
+
+`scripts/oled-clock.py` drives the 0.96" SSD1306 screen: a 12-hour clock with
+an analog icon when idle, and a VHS tape with a VCR counter while a video
+plays. It runs from `~/oled/clock.py` as the `oled-clock` service.
+
+**Brightness:** Settings → **VCR Display Brightness**. Left/Right changes it
+directly. Select it to adjust: turn the knob (clockwise is brighter) or use
+the arrows, then Select or Back when done. The clock picks the change up from
+`config.json` within a tenth of a second and shows its brightness bar.
+
+Updating the clock after a `git pull`:
+
+```
+cp ~/240-MWii/scripts/oled-clock.py ~/oled/clock.py && sudo systemctl restart oled-clock
+```
