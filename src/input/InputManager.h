@@ -98,7 +98,11 @@ private slots:
 private:
     // Move (240-MWii): pick up / drop a home-screen tile. Arrives in QML as
     // Qt::Key_Menu; keyboards can use M.
-    enum class Action { None, Up, Down, Left, Right, Select, Back, PlayPause, Move };
+    // ChannelUp/ChannelDown (240-MWii): pad RB/LB and a remote's CH+/CH-.
+    // Arrive in QML as Qt::Key_ChannelUp/Down; a view that doesn't take them
+    // gets Right/Left instead (what the shoulders did before).
+    enum class Action { None, Up, Down, Left, Right, Select, Back, PlayPause, Move,
+                        ChannelUp, ChannelDown };
 
     void initSdl();
     void openController(int deviceIndex);

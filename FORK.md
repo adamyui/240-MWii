@@ -391,6 +391,10 @@ By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
 - **Watching** joins the program at the point it's airing, like live TV,
   then continues with the schedule. Blank time shows STAND BY with a
   countdown to the next program. **Back** returns to the guide.
+- **Changing channel** while watching: **CH+ / CH-** on a remote (or
+  Page Up / Page Down on a keyboard), **RB / LB** on a controller. The next
+  channel joins live, and its number shows top-right for a second, like a
+  cable box. Elsewhere in the app RB / LB still work as Right / Left.
 
 ## VCR Display (front-panel OLED)
 

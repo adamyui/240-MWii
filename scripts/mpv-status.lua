@@ -5,6 +5,9 @@
 --   BUFFERING  nn%  while mpv waits for data, or a seek takes more than ~0.5 s
 --   pause bars      while paused (stays up)
 --   play triangle   for 1.5 s after playback starts or resumes
+--   channel number  TV Guide (script-opt channel-osd=N): from start until
+--                   1 s after the first frame, in place of LOADING / play,
+--                   like a cable box after changing channel
 --
 -- Drawn on its own OSD overlay, so it never fights mpv-osc.lua's menu, and
 -- with vector shapes rather than font glyphs so it shows up in any font.
@@ -19,6 +22,10 @@ local state = {
     slow_seek = false,
     show_play = false,
 }
+
+local channel = mp.get_opt("channel-osd")
+if channel == "" then channel = nil end
+state.channel = channel ~= nil       -- channel number showing
 
 local play_timer = nil
 local seek_timer = nil
@@ -35,7 +42,7 @@ local function render()
     if not w or w <= 0 or h <= 0 then return end
 
     local busy = state.loading or state.cache or state.slow_seek
-    if not busy and not state.pause and not state.show_play then
+    if not state.channel and not busy and not state.pause and not state.show_play then
         ov:remove()
         return
     end
@@ -62,7 +69,13 @@ local function render()
             x, y, bord, WHITE, BLACK, path)
     end
 
-    if busy then
+    if state.channel then
+        -- Big channel number, top-right, outlined so it reads on any picture.
+        local fs = math.floor(h * 0.12)
+        ev[#ev + 1] = string.format(
+            "{\\an9\\pos(%d,%d)\\fnVCR OSD Mono\\fs%d\\bord%d\\shad0\\1c%s\\3c%s}%s",
+            w - m, m, fs, math.max(2, math.floor(fs * 0.06)), WHITE, BLACK, channel)
+    elseif busy then
         local label = state.loading and "LOADING" or "BUFFERING"
         if not state.loading and state.buf_pct and state.buf_pct > 0 and state.buf_pct < 100 then
             label = string.format("BUFFERING %d%%", state.buf_pct)
@@ -107,7 +120,14 @@ mp.register_event("playback-restart", function()
     -- First frame after loading (or after a seek): playing for real.
     if state.loading then
         state.loading = false
-        if not state.pause then flash_play() end
+        if state.channel then
+            mp.add_timeout(1.0, function()
+                state.channel = false
+                render()
+            end)
+        elseif not state.pause then
+            flash_play()
+        end
     end
     render()
 end)

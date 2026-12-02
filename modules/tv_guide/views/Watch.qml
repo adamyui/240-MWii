@@ -5,6 +5,8 @@ import Components
 // at, stops it at its slot end (mpv --end), then carries on with the schedule.
 // Blank time (a program shorter than its slot) shows a STAND BY card with a
 // countdown. Back returns to the guide.
+// CH+/CH- on a remote (or PageUp/PageDown), LB/RB on a pad: change channel,
+// with the channel number top-right for a second, like a cable box.
 FocusScope {
     id: watchRoot
 
@@ -13,6 +15,7 @@ FocusScope {
 
     property int channel: navParams.channel || 0
     property string channelName: navParams.channelName || ""
+    property bool announce: true        // show the channel number on the next start
 
     property var airing: ({})
     property bool playing: false
@@ -67,11 +70,37 @@ FocusScope {
         startTimer.restart()
     }
 
+    // CH+ / CH-: retune to the next / previous channel (wraps around).
+    function changeChannel(delta) {
+        var list = tvGuideBackend.channels()
+        if (list.length < 2) return
+        var wasPlaying = playing
+        playing = false                 // the old player's end is ignored
+        retuneTimer.stop()
+        startTimer.stop()
+        channel = (channel + delta + list.length) % list.length
+        channelName = list[channel].name
+        lastPlayEnd = 0
+        failures = 0
+        announce = true
+        channelBadge.flash()
+        tune()
+        // Nothing to start (stand by): stop the old channel's video.
+        // (Starting a new one replaces it by itself.)
+        if (wasPlaying && !startTimer.running) mpvController.stop()
+    }
+
+    function channelDelta(key) {
+        if (key === Qt.Key_ChannelUp || key === Qt.Key_PageUp) return 1
+        if (key === Qt.Key_ChannelDown || key === Qt.Key_PageDown) return -1
+        return 0
+    }
+
     // Play a program + its bumpers as one mpv EDL timeline (no black gap per
     // bumper). If mpv can't play it, fall back to one file at a time.
     property bool useEdl: true
 
-    Component.onCompleted: tune()
+    Component.onCompleted: { channelBadge.flash(); tune() }
 
     Timer {   // stand-by countdown / clock
         interval: 1000; running: watchRoot.standby; repeat: true
@@ -91,19 +120,23 @@ FocusScope {
         onTriggered: {
             var a = pending
             watchRoot.playing = true
+            // mpv-status.lua shows this top-right for 1 s instead of LOADING.
+            var badge = watchRoot.announce
+                        ? [ "--script-opts-append=channel-osd=" + (watchRoot.channel + 1) ] : []
+            watchRoot.announce = false
             if (asRun) {
                 // The EDL already starts at the live offset and ends at the
                 // program's last bumper.
                 mpvController.loadAndPlay(a.edl, 0, 0, -2, [], [], false, -1, 0.0, "",
                                           false, "", false, [], 0.0, false,
                                           [ "--force-media-title=" + (a.programTitle || a.title),
-                                            "--script-opts-append=osc-show-title=yes" ])
+                                            "--script-opts-append=osc-show-title=yes" ].concat(badge))
             } else {
                 mpvController.loadAndPlay(a.file, a.offsetSec, 0, -2, [], [], false, -1, 0.0, "",
                                           false, "", false, [], 0.0, false,
                                           [ "--end=" + a.playSec.toFixed(1),
                                             "--force-media-title=" + a.title,
-                                            "--script-opts-append=osc-show-title=yes" ])
+                                            "--script-opts-append=osc-show-title=yes" ].concat(badge))
             }
         }
     }
@@ -138,6 +171,12 @@ FocusScope {
 
     // Keys reach mpv through the app on the Pi (same as the other players).
     Keys.onPressed: function(event) {
+        var delta = watchRoot.channelDelta(event.key)
+        if (delta !== 0) {
+            if (!event.isAutoRepeat) watchRoot.changeChannel(delta)
+            event.accepted = true
+            return
+        }
         if (!watchRoot.playing) {
             if (event.key === Qt.Key_Escape || event.key === Qt.Key_Backspace || event.key === Qt.Key_Back) {
                 retuneTimer.stop()
@@ -202,8 +241,27 @@ FocusScope {
             }
         }
 
+        // Channel number, top-right for a second (mpv draws its own while
+        // video is up; this one covers tuning and stand by).
         Text {
-            text: root.hints.back + ":GUIDE"
+            id: channelBadge
+            function flash() { visible = true; badgeTimer.restart() }
+            visible: false
+            text: String(watchRoot.channel + 1)
+            color: "white"
+            style: Text.Outline
+            styleColor: "black"
+            font.family: root.globalFont
+            font.pixelSize: root.sh * 0.12
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.topMargin: root.sh * 0.07
+            anchors.rightMargin: root.sw * 0.07
+            Timer { id: badgeTimer; interval: 1000; onTriggered: channelBadge.visible = false }
+        }
+
+        Text {
+            text: root.hints.back + ":GUIDE  CH+/CH-:CHANNEL"
             color: root.tertiaryColor
             font.family: root.globalFont
             anchors.bottom: parent.bottom
