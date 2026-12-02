@@ -1,0 +1,336 @@
+#!/usr/bin/env python3
+"""OLED status for 240-MP.
+Idle: clock and date.  Video playing: VHS tape with spinning reels and a VCR counter.
+Tape moves from the left reel to the right reel as the video progresses.
+Rotary knob: turn to change brightness (saved across restarts), press to turn
+the screen off / on."""
+import json
+import math
+import os
+import signal
+import socket
+import sys
+import threading
+import time
+from datetime import datetime
+
+from PIL import ImageFont
+
+MPV_SOCKET = "/tmp/240mp-mpv.sock"   # control socket 240-MP gives each mpv it launches
+FPS = 12                             # animation frame rate
+POLL_SECONDS = 0.5                   # how often to ask mpv what it's doing
+SPIN_PER_FRAME = math.radians(24)    # reel rotation per frame while playing
+
+VCR_FONT = os.environ.get("VCR_FONT", os.path.expanduser("~/oled/vcr.ttf"))       # 240-MP's VCR OSD Mono font
+FALLBACK_FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"
+
+# --------------------------------------------------------------------------
+# Rotary knob (BCM GPIO numbers). Change these to match your wiring:
+#   CLK (sometimes "A")  -> KNOB_CLK
+#   DT  (sometimes "B")  -> KNOB_DT
+#   SW  (push button)    -> KNOB_SW   (set to "none" if not wired)
+# If turning it clockwise makes the screen dimmer, swap CLK and DT.
+# --------------------------------------------------------------------------
+KNOB_CLK = int(os.environ.get("KNOB_CLK", "17"))
+KNOB_DT = int(os.environ.get("KNOB_DT", "27"))
+_sw = os.environ.get("KNOB_SW", "22").strip().lower()
+KNOB_SW = None if _sw in ("", "none") else int(_sw)
+
+LEVELS = 16                          # brightness steps, 1..LEVELS
+BRIGHTNESS_FILE = os.path.expanduser("~/oled/brightness")
+OVERLAY_SECONDS = 1.5                # how long the brightness bar stays up
+
+
+def font(size):
+    for path in (VCR_FONT, FALLBACK_FONT):
+        try:
+            return ImageFont.truetype(path, size)
+        except OSError:
+            continue
+    return ImageFont.load_default()
+
+
+TIME_FONT = font(26)       # "12:59"
+AMPM_FONT = font(12)
+DATE_FONT = font(16)       # "WED DEC 02"
+STATUS_FONT = font(12)     # "PLAY" / "PAUSE" / "BRIGHTNESS"
+COUNTER_FONT = font(16)    # "1:02:05"
+
+# Screen layout (128x64, as seen in the enclosure after the 180-degree flip):
+# rows 0-47 are the blue area, rows 48-63 the yellow strip.
+WIDTH, HEIGHT = 128, 64
+BLUE_BOTTOM = 47
+YELLOW_TOP = 48
+
+
+# --------------------------------------------------------------------------
+# Brightness: changed from the knob's threads, sent to the display by the
+# main loop (only one thread ever talks to the screen).
+# --------------------------------------------------------------------------
+class Brightness:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.wake = threading.Event()    # wakes the main loop right away
+        self.level = self._load()
+        self.screen_on = True
+        self.shown_until = 0.0           # brightness bar visible until (monotonic)
+        self.dirty = True                # needs sending to the display
+
+    def _load(self):
+        try:
+            with open(BRIGHTNESS_FILE) as f:
+                return min(max(int(f.read().strip()), 1), LEVELS)
+        except (OSError, ValueError):
+            return LEVELS
+
+    def _save(self, level):
+        try:
+            with open(BRIGHTNESS_FILE, "w") as f:
+                f.write(str(level))
+        except OSError:
+            pass
+
+    def step(self, delta):
+        with self.lock:
+            self.level = min(max(self.level + delta, 1), LEVELS)
+            self.screen_on = True        # turning the knob also wakes the screen
+            self.shown_until = time.monotonic() + OVERLAY_SECONDS
+            self.dirty = True
+        self.wake.set()
+
+    def toggle(self):
+        with self.lock:
+            self.screen_on = not self.screen_on
+            self.shown_until = 0.0
+            self.dirty = True
+        self.wake.set()
+
+    def apply(self, device):
+        """Send the current level to the display (main loop only)."""
+        with self.lock:
+            if not self.dirty:
+                return
+            self.dirty = False
+            level, on = self.level, self.screen_on
+        if not on:
+            device.hide()
+            return
+        device.show()
+        device.contrast(round((level - 1) * 255 / (LEVELS - 1)))
+        # Contrast alone barely dims an SSD1306; on the bottom few steps also
+        # lower the pixel drive voltage (VCOMH) for a properly dark screen.
+        device.command(0xDB, 0x00 if level <= 4 else 0x40)
+        self._save(level)
+
+
+def start_knob(bright):
+    """Wire the rotary knob to `bright`. Returns the gpiozero objects (they
+    must stay referenced), or None if the knob can't be used."""
+    try:
+        from gpiozero import Button, RotaryEncoder
+    except ImportError:
+        print("oled-clock: gpiozero not installed, knob disabled", file=sys.stderr, flush=True)
+        return None
+    try:
+        enc = RotaryEncoder(KNOB_CLK, KNOB_DT, max_steps=0)
+        enc.when_rotated_clockwise = lambda: bright.step(+1)
+        enc.when_rotated_counter_clockwise = lambda: bright.step(-1)
+        parts = [enc]
+        if KNOB_SW is not None:
+            btn = Button(KNOB_SW, pull_up=True, bounce_time=0.05)
+            btn.when_pressed = bright.toggle
+            parts.append(btn)
+        print(f"oled-clock: knob on GPIO CLK={KNOB_CLK} DT={KNOB_DT} SW={KNOB_SW}",
+              file=sys.stderr, flush=True)
+        return parts
+    except Exception as e:   # pins already in use, wrong numbers, no GPIO access...
+        print(f"oled-clock: knob disabled ({e})", file=sys.stderr, flush=True)
+        return None
+
+
+# --------------------------------------------------------------------------
+# Ask mpv (via 240-MP's socket) whether something is playing
+# --------------------------------------------------------------------------
+PROPS = ["idle-active", "pause", "percent-pos", "time-pos"]
+
+
+def player_status():
+    """None when no video is playing, else {'paused', 'percent', 'time'}."""
+    got = {}
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(0.3)
+            s.connect(MPV_SOCKET)
+            for i, prop in enumerate(PROPS, 1):
+                cmd = {"command": ["get_property", prop], "request_id": i}
+                s.sendall((json.dumps(cmd) + "\n").encode())
+            buf = b""
+            while len(got) < len(PROPS):
+                chunk = s.recv(4096)
+                if not chunk:
+                    break
+                buf += chunk
+                *lines, buf = buf.split(b"\n")
+                for line in lines:
+                    try:
+                        msg = json.loads(line)
+                    except ValueError:
+                        continue
+                    rid = msg.get("request_id")
+                    if isinstance(rid, int) and 1 <= rid <= len(PROPS):
+                        got[PROPS[rid - 1]] = msg.get("data")
+    except OSError:          # no socket / refused / timeout -> nothing playing
+        return None
+    if got.get("idle-active") or got.get("time-pos") is None:
+        return None
+    return {
+        "paused": bool(got.get("pause")),
+        "percent": float(got.get("percent-pos") or 0.0),
+        "time": float(got.get("time-pos") or 0.0),
+    }
+
+
+# --------------------------------------------------------------------------
+# Drawing
+# --------------------------------------------------------------------------
+R_HUB, R_EMPTY, R_FULL = 5, 6, 11    # reel radii in pixels
+
+
+def tape_radius(fraction):
+    """Radius of tape wound on a reel holding `fraction` (0..1) of the tape.
+    Area-based, so it changes like a real spool."""
+    fraction = min(max(fraction, 0.0), 1.0)
+    return math.sqrt(R_EMPTY ** 2 + (R_FULL ** 2 - R_EMPTY ** 2) * fraction)
+
+
+def draw_reel(d, cx, cy, fraction, angle):
+    r = tape_radius(fraction)
+    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill="white")                  # wound tape
+    d.ellipse((cx - R_HUB, cy - R_HUB, cx + R_HUB, cy + R_HUB), fill="black")  # hub
+    for k in range(3):                                                        # 3 spokes
+        a = angle + k * 2 * math.pi / 3
+        d.line((cx, cy, round(cx + R_HUB * math.cos(a)), round(cy + R_HUB * math.sin(a))),
+               fill="white", width=2)
+
+
+def draw_vhs(d, x0, y0, percent, angle):
+    """80x44 cassette with its top-left corner at (x0, y0)."""
+    w, h = 79, 43
+    d.rounded_rectangle((x0, y0, x0 + w, y0 + h), radius=4, outline="white", fill="black")
+    d.line((x0 + 5, y0 + 5, x0 + w - 5, y0 + 5), fill="white")                 # top stripe
+    p = percent / 100.0
+    cy = y0 + 26
+    draw_reel(d, x0 + 16, cy, 1.0 - p, angle)                                 # supply reel
+    draw_reel(d, x0 + w - 16, cy, p, angle)                                   # take-up reel
+    d.rounded_rectangle((x0 + 30, y0 + 13, x0 + w - 30, y0 + 39), radius=2, fill="white")  # label
+    for y in (18, 23, 28, 33):
+        d.line((x0 + 33, y0 + y, x0 + w - 33, y0 + y), fill="black")
+
+
+def centered_text(d, text, fnt, cx, top=None, box=None):
+    """Draw text centred on x=cx; vertically either at `top` or centred in box=(y1, y2)."""
+    l, t, r, b = d.textbbox((0, 0), text, font=fnt)
+    x = cx - (r - l) / 2 - l
+    y = top - t if box is None else (box[0] + box[1] + 1 - (b - t)) / 2 - t
+    d.text((round(x), round(y)), text, font=fnt, fill="white")
+
+
+def draw_playing(d, status, angle):
+    # Blue area: tape on the left, big play/pause icon on the right
+    draw_vhs(d, 0, 2, status["percent"], angle)
+    cx = 106
+    if status["paused"]:
+        d.rectangle((cx - 9, 6, cx - 4, 27), fill="white")
+        d.rectangle((cx + 4, 6, cx + 9, 27), fill="white")
+        centered_text(d, "PAUSE", STATUS_FONT, cx, top=33)
+    else:
+        d.polygon([(cx - 8, 6), (cx - 8, 27), (cx + 11, 16)], fill="white")
+        centered_text(d, "PLAY", STATUS_FONT, cx, top=33)
+    # Yellow strip: VCR counter
+    t = int(status["time"])
+    counter = f"{t // 3600}:{t % 3600 // 60:02d}:{t % 60:02d}"
+    centered_text(d, counter, COUNTER_FONT, WIDTH // 2, box=(YELLOW_TOP, HEIGHT - 1))
+
+
+def draw_analog(d, cx, cy, r, now):
+    """Small analog clock face with hour and minute hands."""
+    d.ellipse((cx - r, cy - r, cx + r, cy + r), outline="white", width=2)
+    for k in range(12):                                   # hour ticks, longer at 12/3/6/9
+        a = math.radians(k * 30)
+        inner = r - (5 if k % 3 == 0 else 3)
+        d.line((round(cx + inner * math.sin(a)), round(cy - inner * math.cos(a)),
+                round(cx + (r - 2) * math.sin(a)), round(cy - (r - 2) * math.cos(a))),
+               fill="white")
+    minute_a = math.radians(now.minute * 6)
+    hour_a = math.radians((now.hour % 12) * 30 + now.minute * 0.5)
+    d.line((cx, cy, round(cx + r * 0.75 * math.sin(minute_a)), round(cy - r * 0.75 * math.cos(minute_a))),
+           fill="white", width=2)                         # minute hand
+    d.line((cx, cy, round(cx + r * 0.5 * math.sin(hour_a)), round(cy - r * 0.5 * math.cos(hour_a))),
+           fill="white", width=3)                         # hour hand
+    d.ellipse((cx - 2, cy - 2, cx + 2, cy + 2), fill="white")
+
+
+def draw_clock(d, now):
+    # Blue area: analog clock icon + 12-hour time.  Yellow strip: date.
+    draw_analog(d, 22, 23, 20, now)
+    hour12 = now.hour % 12 or 12
+    centered_text(d, f"{hour12}:{now.minute:02d}", TIME_FONT, 87, top=6)
+    centered_text(d, "AM" if now.hour < 12 else "PM", AMPM_FONT, 87, top=32)
+    centered_text(d, now.strftime("%a %b %d").upper(), DATE_FONT, WIDTH // 2, box=(YELLOW_TOP, HEIGHT - 1))
+
+
+def draw_brightness(d, level):
+    """Brightness bar over the blue area while the knob is being turned."""
+    d.rectangle((0, 0, WIDTH - 1, BLUE_BOTTOM), fill="black")
+    centered_text(d, "BRIGHTNESS", STATUS_FONT, WIDTH // 2, top=4)
+    x0, x1, y0, y1 = 4, WIDTH - 5, 22, 40
+    d.rectangle((x0, y0, x1, y1), outline="white")
+    inner = x1 - x0 - 3                                   # usable width inside the frame
+    for i in range(level):                                # one block per step
+        sx = x0 + 2 + i * inner // LEVELS
+        ex = x0 + 2 + (i + 1) * inner // LEVELS - 2
+        d.rectangle((sx, y0 + 3, ex, y1 - 3), fill="white")
+
+
+# --------------------------------------------------------------------------
+# Main loop
+# --------------------------------------------------------------------------
+def main():
+    from luma.core.interface.serial import i2c
+    from luma.core.render import canvas
+    from luma.oled.device import ssd1306
+
+    signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))   # clean exit clears screen
+    device = ssd1306(i2c(port=1, address=0x3C), width=WIDTH, height=HEIGHT, rotate=2)
+
+    bright = Brightness()
+    knob = start_knob(bright)   # noqa: F841 -- keep the GPIO objects alive
+
+    status, last_poll, angle = None, 0.0, 0.0
+    while True:
+        start = time.monotonic()
+        bright.apply(device)
+        if start - last_poll >= POLL_SECONDS:
+            status, last_poll = player_status(), start
+        overlay = bright.screen_on and start < bright.shown_until
+        if bright.screen_on:
+            with canvas(device) as d:
+                if status:
+                    if not status["paused"]:
+                        angle = (angle + SPIN_PER_FRAME) % (2 * math.pi)
+                        status["time"] += 1.0 / FPS      # keep the counter smooth between polls
+                    draw_playing(d, status, angle)
+                else:
+                    draw_clock(d, datetime.now())
+                if overlay:
+                    draw_brightness(d, bright.level)
+        if status or overlay:
+            wait = max(0.0, 1.0 / FPS - (time.monotonic() - start))
+        else:
+            wait = POLL_SECONDS                          # idle: check for playback twice a second
+        bright.wake.wait(wait)                           # a knob turn cuts the wait short
+        bright.wake.clear()
+
+
+if __name__ == "__main__":
+    main()
