@@ -412,3 +412,16 @@ Updating the clock after a `git pull`:
 ```
 cp ~/240-MWii/scripts/oled-clock.py ~/oled/clock.py && sudo systemctl restart oled-clock
 ```
+
+## Boot splash
+
+Instead of scrolling boot text, the Pi shows a grid of pixel-art Raspberry
+Pi logos on white, pulsing in a slow diagonal wave, until 240-MP starts.
+
+```
+./scripts/setup-boot-splash.sh
+sudo reboot
+```
+
+`./scripts/setup-boot-splash.sh --undo` brings the boot text back. The theme
+lives in `scripts/boot-splash/` (the logo is drawn by `make-icons.py`).

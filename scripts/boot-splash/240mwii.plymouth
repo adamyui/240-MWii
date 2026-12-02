@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=240-MWii
+Description=Pulsing grid of pixel-art Raspberry Pi logos on white
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/240mwii
+ScriptFile=/usr/share/plymouth/themes/240mwii/240mwii.script

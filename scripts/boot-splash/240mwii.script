@@ -1,0 +1,52 @@
+# 240-MWii boot splash (Plymouth "script" theme).
+# A grid of pixel-art Raspberry Pi logos on white, pulsing in brightness
+# in a slow diagonal wave.
+
+Window.SetBackgroundTopColor(1.0, 1.0, 1.0);
+Window.SetBackgroundBottomColor(1.0, 1.0, 1.0);
+
+screen_w = Window.GetWidth();
+screen_h = Window.GetHeight();
+
+# Chunky pixels on a CRT (480 lines), bigger icons on an HD screen.
+if (screen_h >= 720) {
+    icon = Image("raspberry-4x.png");
+} else {
+    icon = Image("raspberry-2x.png");
+}
+
+# Square cells sized to the taller side, with a gap of half an icon.
+cell = Math.Int(icon.GetHeight() * 1.5);
+cols = Math.Int(screen_w / cell);
+rows = Math.Int(screen_h / cell);
+# Centre the grid (each icon centred in its cell).
+x0 = Math.Int((screen_w - cols * cell) / 2 + (cell - icon.GetWidth()) / 2);
+y0 = Math.Int((screen_h - rows * cell) / 2 + (cell - icon.GetHeight()) / 2);
+
+count = 0;
+for (r = 0; r < rows; r++) {
+    for (c = 0; c < cols; c++) {
+        berry[count] = Sprite(icon);
+        berry[count].SetPosition(x0 + c * cell, y0 + r * cell, 1);
+        phase[count] = (c + r) * 0.55;   # diagonal wave
+        berry[count].SetOpacity(0.2);
+        count++;
+    }
+}
+
+MIN_OPACITY = 0.2;     # dimmest point of the pulse (fades toward white)
+SPEED = 0.06;          # radians per frame (~2 s per pulse at 50 fps)
+t = 0;
+
+fun refresh_callback() {
+    global.t++;
+    for (i = 0; i < global.count; i++) {
+        level = 0.5 + 0.5 * Math.Sin(global.t * global.SPEED - global.phase[i]);
+        global.berry[i].SetOpacity(global.MIN_OPACITY + (1 - global.MIN_OPACITY) * level);
+    }
+}
+Plymouth.SetRefreshFunction(refresh_callback);
+
+# Keep boot messages and prompts off the screen; nothing else to draw.
+fun message_callback(text) { }
+Plymouth.SetMessageFunction(message_callback);
