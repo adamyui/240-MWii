@@ -260,6 +260,7 @@ void TvGuideBackend::finishScan() {
             QSet<QString> seen;
             const QVector<Source> srcs = m_sources.value(ch.name);
             for (const Source &src : srcs) {
+                if (m_remoteDown.contains(src.id)) continue;   // server didn't answer
                 const QJsonArray items = m_remoteItems.value(src.id);
                 for (const QJsonValue &val : items) {
                     const QJsonObject o = val.toObject();
@@ -795,7 +796,6 @@ void TvGuideBackend::addSource(const QString &channel, const QString &id,
         if (s.id == id) return;                    // already there
     list << Source{ id, name, type };
     saveSources();
-    m_sourcesDirty = true;
     m_ready = false;                               // rescanned next time the guide opens
     emit sourcesChanged();
 }
@@ -807,7 +807,6 @@ void TvGuideBackend::removeSource(const QString &channel, int index) {
     it.value().removeAt(index);
     if (it.value().isEmpty()) m_sources.erase(it);
     saveSources();
-    m_sourcesDirty = true;
     m_ready = false;
     emit sourcesChanged();
 }
@@ -898,29 +897,10 @@ QJsonArray TvGuideBackend::parseRemoteItems(const QByteArray &body) {
     return out;
 }
 
-void TvGuideBackend::loadRemoteCache() {
-    QFile f(m_dataRoot + "/tv_guide_jellyfin_cache.json");
-    if (!f.open(QIODevice::ReadOnly)) return;
-    const QJsonObject sources = QJsonDocument::fromJson(f.readAll()).object()["sources"].toObject();
-    for (auto it = sources.begin(); it != sources.end(); ++it)
-        if (!m_remoteItems.contains(it.key()))
-            m_remoteItems.insert(it.key(), it.value().toArray());
-}
-
-void TvGuideBackend::saveRemoteCache() const {
-    QJsonObject sources;
-    for (auto it = m_remoteItems.constBegin(); it != m_remoteItems.constEnd(); ++it)
-        sources.insert(it.key(), it.value());
-    QFile f(m_dataRoot + "/tv_guide_jellyfin_cache.json");
-    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-        f.write(QJsonDocument(QJsonObject{ { "version", 1 }, { "sources", sources } })
-                    .toJson(QJsonDocument::Compact));
-}
-
-// Fetch every source's videos (all levels below it). A failed fetch keeps
-// the cached list, so channels survive the server being down.
+// Fetch every source's videos (all levels below it) for this scan.
 void TvGuideBackend::startRemote() {
     m_remotePending = 0;
+    m_remoteDown.clear();
     if (m_sources.isEmpty()) return;
     const JellyfinAuth auth = jellyfinAuth();
     if (auth.server.isEmpty()) return;
@@ -929,15 +909,11 @@ void TvGuideBackend::startRemote() {
     for (const QVector<Source> &list : std::as_const(m_sources))
         for (const Source &s : list) wanted.insert(s.id, s.type);
 
-    loadRemoteCache();
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    bool haveAll = true;
+    // Asked fresh every time the guide opens: a source the server doesn't
+    // return (server off, network down) is left out, and the channels fall
+    // back to their SSD folders until it's reachable again.
     for (auto it = wanted.constBegin(); it != wanted.constEnd(); ++it)
-        if (!m_remoteItems.contains(it.key())) { haveAll = false; break; }
-    if (!m_sourcesDirty && haveAll && m_remoteFetchedAt > 0 && now - m_remoteFetchedAt < kRemoteFreshMs)
-        return;                                    // fetched recently: reuse
-    m_sourcesDirty = false;
-    m_remoteFetchedAt = now;
+        m_remoteDown.insert(it.key());             // until its reply arrives
 
     for (auto it = wanted.constBegin(); it != wanted.constEnd(); ++it) {
         const QString id = it.key();
@@ -959,17 +935,19 @@ void TvGuideBackend::startRemote() {
         url.setQuery(q);
 
         ++m_remotePending;
-        QNetworkReply *reply = m_nam->get(jellyfinRequest(auth, url));
+        QNetworkRequest req = jellyfinRequest(auth, url);
+        req.setTransferTimeout(6000);              // don't hold the guide up for long
+        QNetworkReply *reply = m_nam->get(req);
         connect(reply, &QNetworkReply::finished, this, [this, reply, id]() {
             reply->deleteLater();
             if (reply->error() == QNetworkReply::NoError) {
                 m_remoteItems.insert(id, parseRemoteItems(reply->readAll()));
+                m_remoteDown.remove(id);
             } else {
-                qWarning("[TvGuide] Jellyfin source %s: %s (using cached list)",
+                qWarning("[TvGuide] Jellyfin source %s: %s (left out; SSD only)",
                          qPrintable(id), qPrintable(reply->errorString()));
-                m_remoteFetchedAt = 0;             // try again next time
             }
-            if (--m_remotePending == 0) saveRemoteCache();
+            --m_remotePending;
             maybeFinish();
         });
     }

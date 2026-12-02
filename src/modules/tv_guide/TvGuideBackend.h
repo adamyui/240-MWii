@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QHash>
 #include <QJsonArray>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVariant>
@@ -37,9 +38,9 @@ class QUrl;
 // Jellyfin sources (Settings > TV Guide > TV Guide Sources): a channel can
 // also pull programs from Jellyfin playlists, libraries, folders, collections,
 // series or seasons, using the Jellyfin module's sign-in. Lengths come from
-// Jellyfin (no probing); the lists are cached in tv_guide_jellyfin_cache.json
-// so a channel keeps its Jellyfin shows when the server is unreachable, and
-// sources are saved in tv_guide_sources.json. A source can name a channel
+// Jellyfin (no probing). The lists are fetched each time the guide opens; if
+// the server doesn't answer, its sources are left out and channels play from
+// their SSD folders only. Sources are saved in tv_guide_sources.json. A source can name a channel
 // that has no folder: it becomes a Jellyfin-only channel (no bumpers).
 // Durations come from ffprobe and are cached in <dataRoot>/tv_guide_durations.json
 // so only new files are probed. Times are epoch milliseconds (JS Date.now()).
@@ -151,8 +152,6 @@ private:
     void saveSources() const;
     void startRemote();                     // fetch every source's item list
     void maybeFinish();                     // finishScan once probes + fetches are done
-    void loadRemoteCache();
-    void saveRemoteCache() const;
     static QJsonArray parseRemoteItems(const QByteArray &body);
 
     QString m_appRoot;
@@ -178,8 +177,7 @@ private:
     QHash<QString, QJsonArray> m_remoteItems;     // source id → [{ id, show, episode, durMs }]
     QNetworkAccessManager *m_nam = nullptr;
     int m_remotePending = 0;
-    qint64 m_remoteFetchedAt = 0;
-    bool m_sourcesDirty = true;
+    QSet<QString> m_remoteDown;                  // sources the server didn't return this scan
 
     QProcess *m_preview = nullptr;
     int m_previewSerial = 0;
@@ -187,5 +185,4 @@ private:
     static constexpr qint64 kHalfHourMs = 30LL * 60 * 1000;
     static constexpr qint64 kShortMs    = 12LL * 60 * 1000;   // shorter → 30-min blocks
     static constexpr int    kMaxProbes  = 2;
-    static constexpr qint64 kRemoteFreshMs = 15LL * 60 * 1000;   // reuse Jellyfin lists this long
 };

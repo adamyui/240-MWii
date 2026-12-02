@@ -409,8 +409,10 @@ play your "Anime Series" playlist alongside (or instead of) its folder.
 
 Select a source twice to remove it. A source can name a channel that has no
 folder; it then becomes a Jellyfin-only channel. Videos stream directly
-(no transcoding). Item lists are cached and refreshed every 15 minutes, so
-the guide still works for a while if the server is down. Sources are saved
+(no transcoding). The guide asks Jellyfin for each source's videos every time
+it opens. If the server doesn't answer within a few seconds, those sources
+are left out and channels play from their SSD folders only (Jellyfin-only
+channels are hidden) until the next time the guide opens with the server up. Sources are saved
 in `tv_guide_sources.json` in the data folder.
 
 ## VCR Display (front-panel OLED)
