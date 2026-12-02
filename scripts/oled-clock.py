@@ -2,8 +2,11 @@
 """OLED status for 240-MP.
 Idle: clock and date.  Video playing: VHS tape with spinning reels and a VCR counter.
 Tape moves from the left reel to the right reel as the video progresses.
-Rotary knob: turn to change brightness (saved across restarts), press to turn
-the screen off / on."""
+Brightness: the knob script (240mp-knob) sends commands to CONTROL_SOCKET
+when the knob is double-clicked into brightness mode; the level is saved
+across restarts. Test from a shell:
+    python3 -c 'import socket;s=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM);s.sendto(b"down","/tmp/240mp-oled.sock")'
+"""
 import json
 import math
 import os
@@ -24,21 +27,14 @@ SPIN_PER_FRAME = math.radians(24)    # reel rotation per frame while playing
 VCR_FONT = os.environ.get("VCR_FONT", os.path.expanduser("~/oled/vcr.ttf"))       # 240-MP's VCR OSD Mono font
 FALLBACK_FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"
 
-# --------------------------------------------------------------------------
-# Rotary knob (BCM GPIO numbers). Change these to match your wiring:
-#   CLK (sometimes "A")  -> KNOB_CLK
-#   DT  (sometimes "B")  -> KNOB_DT
-#   SW  (push button)    -> KNOB_SW   (set to "none" if not wired)
-# If turning it clockwise makes the screen dimmer, swap CLK and DT.
-# --------------------------------------------------------------------------
-KNOB_CLK = int(os.environ.get("KNOB_CLK", "17"))
-KNOB_DT = int(os.environ.get("KNOB_DT", "27"))
-_sw = os.environ.get("KNOB_SW", "22").strip().lower()
-KNOB_SW = None if _sw in ("", "none") else int(_sw)
-
+# Brightness commands, one per datagram:
+#   "up" / "down"  one step brighter / dimmer (and show the bar)
+#   "show" / "hide"  brightness mode on / off: the bar stays up while on
+#   "toggle"       screen off / on
+CONTROL_SOCKET = "/tmp/240mp-oled.sock"
 LEVELS = 16                          # brightness steps, 1..LEVELS
 BRIGHTNESS_FILE = os.path.expanduser("~/oled/brightness")
-OVERLAY_SECONDS = 1.5                # how long the brightness bar stays up
+OVERLAY_SECONDS = 1.5                # bar stays up this long after a step outside brightness mode
 
 
 def font(size):
@@ -74,7 +70,8 @@ class Brightness:
         self.level = self._load()
         self.screen_on = True
         self.shown_until = 0.0           # brightness bar visible until (monotonic)
-        self.dirty = True                # needs sending to the display
+        self.mode = False                # brightness mode: bar stays up
+        self.dirty = True               # needs sending to the display
 
     def _load(self):
         try:
@@ -123,29 +120,47 @@ class Brightness:
         self._save(level)
 
 
-def start_knob(bright):
-    """Wire the rotary knob to `bright`. Returns the gpiozero objects (they
-    must stay referenced), or None if the knob can't be used."""
+    def set_mode(self, on):
+        with self.lock:
+            self.mode = on
+            if on:
+                self.screen_on = True
+                self.dirty = True
+        self.wake.set()
+
+    def showing(self):
+        return self.screen_on and (self.mode or time.monotonic() < self.shown_until)
+
+
+def start_control(bright):
+    """Listen for brightness commands from the knob script (background thread)."""
     try:
-        from gpiozero import Button, RotaryEncoder
-    except ImportError:
-        print("oled-clock: gpiozero not installed, knob disabled", file=sys.stderr, flush=True)
-        return None
-    try:
-        enc = RotaryEncoder(KNOB_CLK, KNOB_DT, max_steps=0)
-        enc.when_rotated_clockwise = lambda: bright.step(+1)
-        enc.when_rotated_counter_clockwise = lambda: bright.step(-1)
-        parts = [enc]
-        if KNOB_SW is not None:
-            btn = Button(KNOB_SW, pull_up=True, bounce_time=0.05)
-            btn.when_pressed = bright.toggle
-            parts.append(btn)
-        print(f"oled-clock: knob on GPIO CLK={KNOB_CLK} DT={KNOB_DT} SW={KNOB_SW}",
-              file=sys.stderr, flush=True)
-        return parts
-    except Exception as e:   # pins already in use, wrong numbers, no GPIO access...
-        print(f"oled-clock: knob disabled ({e})", file=sys.stderr, flush=True)
-        return None
+        os.unlink(CONTROL_SOCKET)
+    except OSError:
+        pass
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+    sock.bind(CONTROL_SOCKET)
+    os.chmod(CONTROL_SOCKET, 0o666)   # the knob script may run as another user
+    actions = {
+        b"up": lambda: bright.step(+1),
+        b"down": lambda: bright.step(-1),
+        b"show": lambda: bright.set_mode(True),
+        b"hide": lambda: bright.set_mode(False),
+        b"toggle": bright.toggle,
+    }
+
+    def loop():
+        while True:
+            try:
+                msg = sock.recv(64).strip().lower()
+            except OSError:
+                return
+            act = actions.get(msg)
+            if act:
+                act()
+
+    threading.Thread(target=loop, daemon=True).start()
+    return sock
 
 
 # --------------------------------------------------------------------------
@@ -304,7 +319,7 @@ def main():
     device = ssd1306(i2c(port=1, address=0x3C), width=WIDTH, height=HEIGHT, rotate=2)
 
     bright = Brightness()
-    knob = start_knob(bright)   # noqa: F841 -- keep the GPIO objects alive
+    control = start_control(bright)   # noqa: F841 -- keep the socket open
 
     status, last_poll, angle = None, 0.0, 0.0
     while True:
@@ -312,7 +327,7 @@ def main():
         bright.apply(device)
         if start - last_poll >= POLL_SECONDS:
             status, last_poll = player_status(), start
-        overlay = bright.screen_on and start < bright.shown_until
+        overlay = bright.showing()
         if bright.screen_on:
             with canvas(device) as d:
                 if status:
