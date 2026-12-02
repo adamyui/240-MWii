@@ -16,6 +16,13 @@
       "type": "directory_browser",
       "default": "",
       "description": "One subfolder per channel\nDefault: <Local Files folder>/TV Shows/TV Guide"
+    },
+    {
+      "key": "jellyfin_sources",
+      "label": "TV Guide Sources",
+      "type": "view",
+      "view": "views/Sources.qml",
+      "description": "Add Jellyfin playlists, libraries, series or folders\nto your channels"
     }
   ]
 }

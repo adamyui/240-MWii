@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QHash>
+#include <QJsonArray>
 #include <QString>
 #include <QStringList>
 #include <QVariant>
@@ -10,6 +11,9 @@
 #include <QVector>
 
 class QProcess;
+class QNetworkAccessManager;
+class QNetworkRequest;
+class QUrl;
 
 // 240-MWii TV Guide: turns a folder of videos into always-on "channels".
 //
@@ -29,6 +33,14 @@ class QProcess;
 //   • near midnight only videos that fit before it are picked, so nothing is
 //     ever cut
 // A channel without bumpers shows that filler time as blank ("stand by").
+//
+// Jellyfin sources (Settings > TV Guide > TV Guide Sources): a channel can
+// also pull programs from Jellyfin playlists, libraries, folders, collections,
+// series or seasons, using the Jellyfin module's sign-in. Lengths come from
+// Jellyfin (no probing); the lists are cached in tv_guide_jellyfin_cache.json
+// so a channel keeps its Jellyfin shows when the server is unreachable, and
+// sources are saved in tv_guide_sources.json. A source can name a channel
+// that has no folder: it becomes a Jellyfin-only channel (no bumpers).
 // Durations come from ffprobe and are cached in <dataRoot>/tv_guide_durations.json
 // so only new files are probed. Times are epoch milliseconds (JS Date.now()).
 class TvGuideBackend : public QObject {
@@ -60,6 +72,21 @@ public:
     // Grab a frame of what's airing right now (ffmpeg) → previewReady.
     Q_INVOKABLE void requestPreview(int channel);
 
+    // ── Jellyfin sources ──
+    // Every channel name (folders + Jellyfin-only): [{ name, sources, folder }]
+    Q_INVOKABLE QVariantList channelFolders();
+    // A channel's sources: [{ id, name, type }]
+    Q_INVOKABLE QVariantList sourcesFor(const QString &channel);
+    Q_INVOKABLE void addSource(const QString &channel, const QString &id,
+                               const QString &name, const QString &type);
+    Q_INVOKABLE void removeSource(const QString &channel, int index);
+    Q_INVOKABLE bool jellyfinSignedIn();
+    // The token mpv needs for Jellyfin streams (empty when not signed in).
+    Q_INVOKABLE QString jellyfinToken();
+    // Children of a Jellyfin item ("" = the user's libraries) →
+    // jellyfinBrowseReady(parentId, [{ id, name, type, isFolder, info }])
+    Q_INVOKABLE void jellyfinBrowse(const QString &parentId, const QString &parentType);
+
 public slots:
     // Wired by AppCore::registerModule (by name): a new folder → rescan.
     void onSettingChanged(const QString &moduleId, const QString &key, const QVariant &value);
@@ -69,6 +96,9 @@ signals:
     void scanProgress(int done, int total);
     void errorOccurred(const QString &message);
     void previewReady(int channel, const QString &url);
+    void sourcesChanged();
+    void jellyfinBrowseReady(const QString &parentId, const QVariantList &items);
+    void jellyfinBrowseFailed(const QString &parentId, const QString &message);
 
 private:
     struct Video {
@@ -76,6 +106,7 @@ private:
         QString show;      // first folder under the channel, or the file title
         QString episode;   // cleaned file name
         qint64  durMs = 0;
+        bool    remote = false;   // a Jellyfin stream (path is its URL)
     };
     struct Channel {
         QString name;
@@ -111,6 +142,19 @@ private:
 
     static QString cleanName(const QString &fileName);
 
+    // Jellyfin
+    struct Source { QString id, name, type; };
+    struct JellyfinAuth { QString server, token, userId, deviceId; };
+    JellyfinAuth jellyfinAuth() const;      // from the Jellyfin module's jellyfin_auth.json
+    QNetworkRequest jellyfinRequest(const JellyfinAuth &auth, const QUrl &url) const;
+    void loadSources();
+    void saveSources() const;
+    void startRemote();                     // fetch every source's item list
+    void maybeFinish();                     // finishScan once probes + fetches are done
+    void loadRemoteCache();
+    void saveRemoteCache() const;
+    static QJsonArray parseRemoteItems(const QByteArray &body);
+
     QString m_appRoot;
     QString m_dataRoot;
     QString m_root;
@@ -130,10 +174,18 @@ private:
 
     QHash<QString, QVector<Airing>> m_days;   // "channel|yyyy-MM-dd" → schedule
 
+    QHash<QString, QVector<Source>> m_sources;   // channel name → sources
+    QHash<QString, QJsonArray> m_remoteItems;     // source id → [{ id, show, episode, durMs }]
+    QNetworkAccessManager *m_nam = nullptr;
+    int m_remotePending = 0;
+    qint64 m_remoteFetchedAt = 0;
+    bool m_sourcesDirty = true;
+
     QProcess *m_preview = nullptr;
     int m_previewSerial = 0;
 
     static constexpr qint64 kHalfHourMs = 30LL * 60 * 1000;
     static constexpr qint64 kShortMs    = 12LL * 60 * 1000;   // shorter → 30-min blocks
     static constexpr int    kMaxProbes  = 2;
+    static constexpr qint64 kRemoteFreshMs = 15LL * 60 * 1000;   // reuse Jellyfin lists this long
 };

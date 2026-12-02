@@ -229,6 +229,14 @@ FocusScope {
                 }, { currentIndex: settingsList.currentIndex })
             } else if (item.type === "action") {
                 appCore.invoke_module_action(moduleSettingsRoot.moduleId, item.action_slot)
+            } else if (item.type === "view") {
+                // 240-MWii: a module's own settings screen ("view": a path in
+                // the module's folder, e.g. "views/Sources.qml").
+                var entry = appCore.module_entry_point(moduleSettingsRoot.moduleId)
+                var folder = entry.split("/").slice(0, 2).join("/")
+                moduleSettingsRoot.navigateTo(folder + "/" + item.view, {
+                    moduleId: moduleSettingsRoot.moduleId
+                }, { currentIndex: settingsList.currentIndex })
             } else if (item.type === "directory_browser") {
                 var savedPath = currentValues[item.key] || ""
                 moduleSettingsRoot.navigateTo("views/DirectoryBrowser.qml", {

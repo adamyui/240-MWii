@@ -1,12 +1,20 @@
 #include "TvGuideBackend.h"
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QJsonArray>
 #include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QSet>
+#include <QSysInfo>
+#include <QUrlQuery>
 #include <QProcess>
 #include <QRandomGenerator>
 #include <QRegularExpression>
@@ -15,6 +23,7 @@
 #include <QUrl>
 
 #include <algorithm>
+#include <utility>
 
 static const char *kModuleId = "com.240mp.tv_guide";
 static const QStringList kVideoExts = {
@@ -23,7 +32,8 @@ static const QStringList kVideoExts = {
 };
 
 TvGuideBackend::TvGuideBackend(const QString &appRoot, const QString &dataRoot, QObject *parent)
-    : QObject(parent), m_appRoot(appRoot), m_dataRoot(dataRoot)
+    : QObject(parent), m_appRoot(appRoot), m_dataRoot(dataRoot),
+      m_nam(new QNetworkAccessManager(this))
 {
 }
 
@@ -107,15 +117,17 @@ void TvGuideBackend::saveCache() const {
 void TvGuideBackend::start() {
     if (m_scanning) return;
     m_root = resolveRoot();
+    loadSources();
 
     const QDir rootDir(m_root);
-    if (!rootDir.exists()) {
+    const bool haveFolder = rootDir.exists();
+    if (!haveFolder && m_sources.isEmpty()) {
         m_ready = false;
         emit readyChanged();
         emit errorOccurred(QStringLiteral("NO TV GUIDE FOLDER FOUND\n\nCREATE ONE FOLDER PER CHANNEL IN:\n") + m_root);
         return;
     }
-    if (QStandardPaths::findExecutable("ffprobe").isEmpty()) {
+    if (haveFolder && QStandardPaths::findExecutable("ffprobe").isEmpty()) {
         m_ready = false;
         emit readyChanged();
         emit errorOccurred(QStringLiteral("FFMPEG IS NOT INSTALLED\n\nRUN: SUDO APT INSTALL FFMPEG"));
@@ -128,9 +140,18 @@ void TvGuideBackend::start() {
     m_probeQueue.clear();
     loadCache();
 
-    const QStringList channelDirs = rootDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot,
-                                                      QDir::Name | QDir::IgnoreCase);
-    for (const QString &chName : channelDirs) {
+    QStringList channelNames = haveFolder
+        ? rootDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::IgnoreCase)
+        : QStringList();
+    // Jellyfin-only channels (a source names a channel with no folder).
+    QStringList extra;
+    for (auto it = m_sources.constBegin(); it != m_sources.constEnd(); ++it)
+        if (!channelNames.contains(it.key(), Qt::CaseInsensitive) && !it.value().isEmpty())
+            extra << it.key();
+    extra.sort(Qt::CaseInsensitive);
+    channelNames << extra;
+
+    for (const QString &chName : channelNames) {
         const QString chPath = rootDir.absoluteFilePath(chName);
         QStringList files;
         QDirIterator it(chPath, QDir::Files, QDirIterator::Subdirectories);
@@ -168,20 +189,28 @@ void TvGuideBackend::start() {
             (isBumper ? ch.bumpers : ch.videos) << int(m_videos.size());
             m_videos << v;
         }
-        if (!ch.videos.isEmpty()) m_channels << ch;
+        // Kept even with no local videos: Jellyfin sources may fill it.
+        // finishScan drops channels that end up empty.
+        m_channels << ch;
     }
 
     m_probeTotal = int(m_probeQueue.size());
     m_probeDone = 0;
-    if (m_probeTotal == 0) { finishScan(); return; }
     m_scanning = true;
-    emit scanProgress(0, m_probeTotal);
+    if (m_probeTotal > 0) emit scanProgress(0, m_probeTotal);
+    startRemote();                       // first: with nothing to probe, maybeFinish runs at once
     for (int i = 0; i < kMaxProbes; ++i) probeNext();
+    maybeFinish();
+}
+
+void TvGuideBackend::maybeFinish() {
+    if (m_scanning && m_probeQueue.isEmpty() && m_probeActive == 0 && m_remotePending == 0)
+        finishScan();
 }
 
 void TvGuideBackend::probeNext() {
     if (m_probeQueue.isEmpty()) {
-        if (m_probeActive == 0 && m_scanning) finishScan();
+        maybeFinish();
         return;
     }
     const QString path = m_probeQueue.takeFirst();
@@ -223,6 +252,34 @@ void TvGuideBackend::finishScan() {
         const auto c = m_cache.constFind(v.path);
         if (c != m_cache.constEnd()) v.durMs = c->durMs;
     }
+
+    // Jellyfin sources join their channel's programs (each item once).
+    const JellyfinAuth auth = jellyfinAuth();
+    if (!auth.server.isEmpty()) {
+        for (Channel &ch : m_channels) {
+            QSet<QString> seen;
+            const QVector<Source> srcs = m_sources.value(ch.name);
+            for (const Source &src : srcs) {
+                const QJsonArray items = m_remoteItems.value(src.id);
+                for (const QJsonValue &val : items) {
+                    const QJsonObject o = val.toObject();
+                    const QString id = o["id"].toString();
+                    if (id.isEmpty() || seen.contains(id)) continue;
+                    seen.insert(id);
+                    Video v;
+                    v.path = auth.server + QStringLiteral("/Videos/") + id
+                             + QStringLiteral("/stream?static=true");
+                    v.show = o["show"].toString();
+                    v.episode = o["episode"].toString();
+                    v.durMs = qint64(o["durMs"].toDouble());
+                    v.remote = true;
+                    ch.videos << int(m_videos.size());
+                    m_videos << v;
+                }
+            }
+        }
+    }
+
     QVector<Channel> kept;
     for (Channel ch : m_channels) {
         QVector<int> playable, fillers;
@@ -239,7 +296,10 @@ void TvGuideBackend::finishScan() {
     m_ready = !m_channels.isEmpty();
     emit readyChanged();
     if (!m_ready)
-        emit errorOccurred(QStringLiteral("NO PLAYABLE VIDEOS FOUND IN\n") + m_root);
+        emit errorOccurred(m_sources.isEmpty()
+            ? QStringLiteral("NO PLAYABLE VIDEOS FOUND IN\n") + m_root
+            : QStringLiteral("NO PLAYABLE VIDEOS FOUND\n\nCHECK THE CHANNEL FOLDERS IN\n") + m_root
+              + QStringLiteral("\nAND THAT JELLYFIN IS SIGNED IN"));
 }
 
 // ── Schedules ────────────────────────────────────────────────────────────────
@@ -532,6 +592,13 @@ QVariantMap TvGuideBackend::airingAt(int channel, double atMsD) {
         }
         r["edl"] = segs.size() > 1 ? QStringLiteral("edl://") + segs.join(QLatin1Char(';')) : QString();
     }
+    // Any Jellyfin stream in what will play: the player passes the token.
+    {
+        bool remote = false;
+        for (int k = i; k <= l && !remote; ++k)
+            remote = m_videos[day[k].video].remote;
+        r["remote"] = remote;
+    }
 
     // Next program: the first airing of the next group.
     Airing n;
@@ -611,8 +678,299 @@ void TvGuideBackend::requestPreview(int channel) {
         emit previewReady(channel, ok ? QUrl::fromLocalFile(out).toString() : QString());
     });
     QTimer::singleShot(15000, p, [p]() { p->kill(); });
-    p->start(ffmpeg, { "-nostdin", "-v", "error",
-                       "-ss", QString::number(a.value("offsetSec").toDouble(), 'f', 1),
-                       "-i", a.value("file").toString(),
-                       "-frames:v", "1", "-vf", "scale=320:-2", "-q:v", "5", "-y", out });
+    QStringList args = { "-nostdin", "-v", "error",
+                         "-ss", QString::number(a.value("offsetSec").toDouble(), 'f', 1) };
+    const QString file = a.value("file").toString();
+    if (file.startsWith(QLatin1String("http"))) {
+        const JellyfinAuth auth = jellyfinAuth();
+        args << "-headers"
+             << QStringLiteral("Authorization: MediaBrowser Token=\"%1\"\r\n").arg(auth.token);
+    }
+    args << "-i" << file
+         << "-frames:v" << "1" << "-vf" << "scale=320:-2" << "-q:v" << "5" << "-y" << out;
+    p->start(ffmpeg, args);
+}
+
+// ── Jellyfin sources ─────────────────────────────────────────────────────────
+
+// The Jellyfin module's sign-in (its jellyfin_auth.json): server, token, user.
+TvGuideBackend::JellyfinAuth TvGuideBackend::jellyfinAuth() const {
+    JellyfinAuth a;
+    QFile f(m_dataRoot + "/jellyfin_auth.json");
+    if (!f.open(QIODevice::ReadOnly)) return a;
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    a.server = o["serverUrl"].toString().trimmed();
+    while (a.server.endsWith(QLatin1Char('/'))) a.server.chop(1);
+    a.token = o["accessToken"].toString();
+    a.userId = o["userId"].toString();
+    a.deviceId = o["deviceId"].toString();
+    if (a.token.isEmpty() || a.userId.isEmpty()) a.server.clear();   // not signed in
+    return a;
+}
+
+QNetworkRequest TvGuideBackend::jellyfinRequest(const JellyfinAuth &auth, const QUrl &url) const {
+    QNetworkRequest req(url);
+    req.setRawHeader("Accept", "application/json");
+    req.setRawHeader("Authorization",
+        QStringLiteral("MediaBrowser Client=\"240-MP\", Device=\"%1\", DeviceId=\"%2\", Version=\"%3\", Token=\"%4\"")
+            .arg(QSysInfo::machineHostName(),
+                 auth.deviceId.isEmpty() ? QStringLiteral("240mp-tvguide") : auth.deviceId,
+                 QCoreApplication::applicationVersion(), auth.token).toUtf8());
+    req.setTransferTimeout(20000);
+    return req;
+}
+
+bool TvGuideBackend::jellyfinSignedIn() {
+    return !jellyfinAuth().server.isEmpty();
+}
+
+QString TvGuideBackend::jellyfinToken() {
+    const JellyfinAuth a = jellyfinAuth();
+    return a.server.isEmpty() ? QString() : a.token;
+}
+
+void TvGuideBackend::loadSources() {
+    m_sources.clear();
+    QFile f(m_dataRoot + "/tv_guide_sources.json");
+    if (!f.open(QIODevice::ReadOnly)) return;
+    const QJsonObject channels = QJsonDocument::fromJson(f.readAll()).object()["channels"].toObject();
+    for (auto it = channels.begin(); it != channels.end(); ++it) {
+        QVector<Source> list;
+        for (const QJsonValue &v : it.value().toArray()) {
+            const QJsonObject o = v.toObject();
+            Source s{ o["id"].toString(), o["name"].toString(), o["type"].toString() };
+            if (!s.id.isEmpty()) list << s;
+        }
+        if (!list.isEmpty()) m_sources.insert(it.key(), list);
+    }
+}
+
+void TvGuideBackend::saveSources() const {
+    QJsonObject channels;
+    for (auto it = m_sources.constBegin(); it != m_sources.constEnd(); ++it) {
+        QJsonArray arr;
+        for (const Source &s : it.value())
+            arr << QJsonObject{ { "id", s.id }, { "name", s.name }, { "type", s.type } };
+        if (!arr.isEmpty()) channels.insert(it.key(), arr);
+    }
+    QFile f(m_dataRoot + "/tv_guide_sources.json");
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        f.write(QJsonDocument(QJsonObject{ { "version", 1 }, { "channels", channels } }).toJson());
+}
+
+QVariantList TvGuideBackend::channelFolders() {
+    loadSources();
+    QStringList names;
+    const QDir rootDir(resolveRoot());
+    if (rootDir.exists())
+        names = rootDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::IgnoreCase);
+    const int folders = int(names.size());
+    QStringList extra;
+    for (auto it = m_sources.constBegin(); it != m_sources.constEnd(); ++it)
+        if (!names.contains(it.key(), Qt::CaseInsensitive)) extra << it.key();
+    extra.sort(Qt::CaseInsensitive);
+    names << extra;
+    QVariantList out;
+    for (int i = 0; i < names.size(); ++i)
+        out << QVariantMap{ { "name", names[i] },
+                            { "sources", int(m_sources.value(names[i]).size()) },
+                            { "folder", i < folders } };
+    return out;
+}
+
+QVariantList TvGuideBackend::sourcesFor(const QString &channel) {
+    loadSources();
+    QVariantList out;
+    for (const Source &s : m_sources.value(channel))
+        out << QVariantMap{ { "id", s.id }, { "name", s.name }, { "type", s.type } };
+    return out;
+}
+
+void TvGuideBackend::addSource(const QString &channel, const QString &id,
+                               const QString &name, const QString &type) {
+    if (channel.isEmpty() || id.isEmpty()) return;
+    loadSources();
+    QVector<Source> &list = m_sources[channel];
+    for (const Source &s : list)
+        if (s.id == id) return;                    // already there
+    list << Source{ id, name, type };
+    saveSources();
+    m_sourcesDirty = true;
+    m_ready = false;                               // rescanned next time the guide opens
+    emit sourcesChanged();
+}
+
+void TvGuideBackend::removeSource(const QString &channel, int index) {
+    loadSources();
+    auto it = m_sources.find(channel);
+    if (it == m_sources.end() || index < 0 || index >= it.value().size()) return;
+    it.value().removeAt(index);
+    if (it.value().isEmpty()) m_sources.erase(it);
+    saveSources();
+    m_sourcesDirty = true;
+    m_ready = false;
+    emit sourcesChanged();
+}
+
+// One level of the Jellyfin library, for the sources picker.
+void TvGuideBackend::jellyfinBrowse(const QString &parentId, const QString &parentType) {
+    const JellyfinAuth auth = jellyfinAuth();
+    if (auth.server.isEmpty()) {
+        emit jellyfinBrowseFailed(parentId, QStringLiteral("JELLYFIN IS NOT SIGNED IN\n\nSIGN IN FROM THE JELLYFIN MODULE FIRST"));
+        return;
+    }
+    QUrl url;
+    QUrlQuery q;
+    if (parentId.isEmpty()) {
+        url = QUrl(auth.server + "/Users/" + auth.userId + "/Views");
+    } else if (parentType == QLatin1String("Playlist")) {
+        url = QUrl(auth.server + "/Playlists/" + parentId + "/Items");
+        q.addQueryItem("userId", auth.userId);
+        q.addQueryItem("Limit", "500");
+    } else {
+        url = QUrl(auth.server + "/Users/" + auth.userId + "/Items");
+        q.addQueryItem("ParentId", parentId);
+        q.addQueryItem("SortBy", "SortName");
+        q.addQueryItem("SortOrder", "Ascending");
+        q.addQueryItem("Fields", "ChildCount");
+        q.addQueryItem("Limit", "500");
+    }
+    q.addQueryItem("EnableImages", "false");
+    q.addQueryItem("EnableUserData", "false");
+    url.setQuery(q);
+
+    QNetworkReply *reply = m_nam->get(jellyfinRequest(auth, url));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, parentId]() {
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError) {
+            emit jellyfinBrowseFailed(parentId, QStringLiteral("COULD NOT REACH JELLYFIN\n\n")
+                                                + reply->errorString().toUpper());
+            return;
+        }
+        QVariantList items;
+        const QJsonArray arr = QJsonDocument::fromJson(reply->readAll()).object()["Items"].toArray();
+        for (const QJsonValue &v : arr) {
+            const QJsonObject o = v.toObject();
+            const QString type = o["Type"].toString();
+            QString info;
+            if (type == QLatin1String("Episode")) {
+                info = o["SeriesName"].toString();
+            } else if (o["IsFolder"].toBool() && o.contains("ChildCount")) {
+                info = QString::number(o["ChildCount"].toInt()) + QStringLiteral(" ITEMS");
+            } else if (o.contains("ProductionYear")) {
+                info = QString::number(o["ProductionYear"].toInt());
+            }
+            items << QVariantMap{ { "id", o["Id"].toString() },
+                                  { "name", o["Name"].toString() },
+                                  { "type", type },
+                                  { "isFolder", o["IsFolder"].toBool() },
+                                  { "info", info } };
+        }
+        emit jellyfinBrowseReady(parentId, items);
+    });
+}
+
+// Jellyfin item list → [{ id, show, episode, durMs }] (playable videos only).
+QJsonArray TvGuideBackend::parseRemoteItems(const QByteArray &body) {
+    static const QStringList kVideoTypes = { "Episode", "Movie", "Video", "MusicVideo" };
+    QJsonArray out;
+    const QJsonArray arr = QJsonDocument::fromJson(body).object()["Items"].toArray();
+    for (const QJsonValue &v : arr) {
+        const QJsonObject o = v.toObject();
+        const QString type = o["Type"].toString();
+        const double ticks = o["RunTimeTicks"].toDouble();
+        if (!kVideoTypes.contains(type) || ticks <= 0
+            || o["LocationType"].toString() == QLatin1String("Virtual"))
+            continue;
+        const QString name = o["Name"].toString();
+        QString show = name, episode = name;
+        if (type == QLatin1String("Episode") && !o["SeriesName"].toString().isEmpty()) {
+            show = o["SeriesName"].toString();
+            if (o.contains("ParentIndexNumber") && o.contains("IndexNumber"))
+                episode = QStringLiteral("S%1E%2 %3")
+                              .arg(o["ParentIndexNumber"].toInt(), 2, 10, QLatin1Char('0'))
+                              .arg(o["IndexNumber"].toInt(), 2, 10, QLatin1Char('0'))
+                              .arg(name);
+        }
+        out << QJsonObject{ { "id", o["Id"].toString() }, { "show", show },
+                            { "episode", episode }, { "durMs", ticks / 10000.0 } };
+    }
+    return out;
+}
+
+void TvGuideBackend::loadRemoteCache() {
+    QFile f(m_dataRoot + "/tv_guide_jellyfin_cache.json");
+    if (!f.open(QIODevice::ReadOnly)) return;
+    const QJsonObject sources = QJsonDocument::fromJson(f.readAll()).object()["sources"].toObject();
+    for (auto it = sources.begin(); it != sources.end(); ++it)
+        if (!m_remoteItems.contains(it.key()))
+            m_remoteItems.insert(it.key(), it.value().toArray());
+}
+
+void TvGuideBackend::saveRemoteCache() const {
+    QJsonObject sources;
+    for (auto it = m_remoteItems.constBegin(); it != m_remoteItems.constEnd(); ++it)
+        sources.insert(it.key(), it.value());
+    QFile f(m_dataRoot + "/tv_guide_jellyfin_cache.json");
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        f.write(QJsonDocument(QJsonObject{ { "version", 1 }, { "sources", sources } })
+                    .toJson(QJsonDocument::Compact));
+}
+
+// Fetch every source's videos (all levels below it). A failed fetch keeps
+// the cached list, so channels survive the server being down.
+void TvGuideBackend::startRemote() {
+    m_remotePending = 0;
+    if (m_sources.isEmpty()) return;
+    const JellyfinAuth auth = jellyfinAuth();
+    if (auth.server.isEmpty()) return;
+
+    QHash<QString, QString> wanted;                // id → type
+    for (const QVector<Source> &list : std::as_const(m_sources))
+        for (const Source &s : list) wanted.insert(s.id, s.type);
+
+    loadRemoteCache();
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    bool haveAll = true;
+    for (auto it = wanted.constBegin(); it != wanted.constEnd(); ++it)
+        if (!m_remoteItems.contains(it.key())) { haveAll = false; break; }
+    if (!m_sourcesDirty && haveAll && m_remoteFetchedAt > 0 && now - m_remoteFetchedAt < kRemoteFreshMs)
+        return;                                    // fetched recently: reuse
+    m_sourcesDirty = false;
+    m_remoteFetchedAt = now;
+
+    for (auto it = wanted.constBegin(); it != wanted.constEnd(); ++it) {
+        const QString id = it.key();
+        QUrl url;
+        QUrlQuery q;
+        if (it.value() == QLatin1String("Playlist")) {
+            url = QUrl(auth.server + "/Playlists/" + id + "/Items");
+            q.addQueryItem("userId", auth.userId);
+        } else {
+            url = QUrl(auth.server + "/Users/" + auth.userId + "/Items");
+            q.addQueryItem("ParentId", id);
+            q.addQueryItem("Recursive", "true");
+            q.addQueryItem("IncludeItemTypes", "Episode,Movie,Video,MusicVideo");
+            q.addQueryItem("IsMissing", "false");
+            q.addQueryItem("SortBy", "SortName");
+        }
+        q.addQueryItem("EnableImages", "false");
+        q.addQueryItem("EnableUserData", "false");
+        url.setQuery(q);
+
+        ++m_remotePending;
+        QNetworkReply *reply = m_nam->get(jellyfinRequest(auth, url));
+        connect(reply, &QNetworkReply::finished, this, [this, reply, id]() {
+            reply->deleteLater();
+            if (reply->error() == QNetworkReply::NoError) {
+                m_remoteItems.insert(id, parseRemoteItems(reply->readAll()));
+            } else {
+                qWarning("[TvGuide] Jellyfin source %s: %s (using cached list)",
+                         qPrintable(id), qPrintable(reply->errorString()));
+                m_remoteFetchedAt = 0;             // try again next time
+            }
+            if (--m_remotePending == 0) saveRemoteCache();
+            maybeFinish();
+        });
+    }
 }

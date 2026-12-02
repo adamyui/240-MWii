@@ -1,0 +1,303 @@
+import QtQuick
+import Components
+
+// Settings > TV Guide > TV Guide Sources (opened from ModuleSettings).
+// Pick a channel, then add Jellyfin playlists / libraries / folders /
+// collections / series / seasons to it, or remove ones it has. Saved by
+// tvGuideBackend (tv_guide_sources.json); the guide rescans next time it opens.
+FocusScope {
+    id: sourcesRoot
+
+    signal navigateTo(string path, var params, var listState)
+    signal goBack()
+
+    property var navParams: ({})
+    property var navListState: ({})
+
+    // "channels" → "channel" → "browse"
+    property string mode: "channels"
+    property string channelName: ""
+    property var crumbs: []          // browse path: [{ id, type, name }]
+    property var rows: []            // what the list shows
+    property string status: ""       // loading / error / empty text
+    property string toast: ""
+    property int armedRemove: -1     // source row waiting for a second press
+    property var savedIndex: ({})    // mode → list index to come back to
+
+    // ── building the rows ───────────────────────────────────────────────────
+    function showChannels() {
+        mode = "channels"
+        status = ""
+        var list = tvGuideBackend.channelFolders()
+        var r = []
+        for (var i = 0; i < list.length; i++) {
+            var n = list[i].sources
+            r.push({ kind: "channel", label: list[i].name,
+                     value: n === 0 ? "" : (n + (n === 1 ? " SOURCE" : " SOURCES")) })
+        }
+        if (r.length === 0)
+            status = "NO CHANNELS YET\n\nMAKE ONE FOLDER PER CHANNEL IN THE\nTV GUIDE FOLDER (CHANNELS FOLDER SETTING)"
+        setRows(r, savedIndex.channels || 0)
+    }
+
+    function showChannel() {
+        mode = "channel"
+        status = ""
+        armedRemove = -1
+        var r = [{ kind: "add", label: "+ ADD JELLYFIN SOURCE", value: "" }]
+        var src = tvGuideBackend.sourcesFor(channelName)
+        for (var i = 0; i < src.length; i++)
+            r.push({ kind: "source", label: src[i].name, value: typeLabel(src[i].type), index: i })
+        setRows(r, savedIndex.channel || 0)
+    }
+
+    function browse() {
+        mode = "browse"
+        rows = []
+        status = "LOADING..."
+        var top = crumbs.length > 0 ? crumbs[crumbs.length - 1] : null
+        tvGuideBackend.jellyfinBrowse(top ? top.id : "", top ? top.type : "")
+    }
+
+    function setRows(r, index) {
+        rows = r
+        list.currentIndex = Math.max(0, Math.min(index, r.length - 1))
+        list.positionViewAtIndex(list.currentIndex, ListView.Contain)
+    }
+
+    function typeLabel(t) {
+        switch (t) {
+        case "Playlist": return "PLAYLIST"
+        case "Series": return "SERIES"
+        case "Season": return "SEASON"
+        case "BoxSet": return "COLLECTION"
+        case "CollectionFolder": case "UserView": return "LIBRARY"
+        case "Folder": return "FOLDER"
+        default: return (t || "").toUpperCase()
+        }
+    }
+
+    function flash(text) { toast = text; toastTimer.restart() }
+
+    Connections {
+        target: tvGuideBackend
+        function onJellyfinBrowseReady(parentId, items) {
+            if (sourcesRoot.mode !== "browse") return
+            var top = sourcesRoot.crumbs.length > 0 ? sourcesRoot.crumbs[sourcesRoot.crumbs.length - 1] : null
+            if ((top ? top.id : "") !== parentId) return          // an older request
+            var r = []
+            if (top)
+                r.push({ kind: "addhere", label: "+ ADD “" + top.name + "”", value: "" })
+            for (var i = 0; i < items.length; i++) {
+                var it = items[i]
+                r.push({ kind: it.isFolder ? "open" : "leaf", label: it.name,
+                         value: it.isFolder ? (it.info || sourcesRoot.typeLabel(it.type)) : (it.info || ""),
+                         item: it })
+            }
+            sourcesRoot.status = r.length === 0 ? "NOTHING IN HERE" : ""
+            sourcesRoot.setRows(r, top ? 0 : 0)
+        }
+        function onJellyfinBrowseFailed(parentId, message) {
+            if (sourcesRoot.mode !== "browse") return
+            sourcesRoot.rows = []
+            sourcesRoot.status = message
+        }
+    }
+
+    Component.onCompleted: showChannels()
+
+    // ── actions ─────────────────────────────────────────────────────────────
+    function select() {
+        var row = rows[list.currentIndex]
+        if (!row) return
+        if (mode === "channels") {
+            savedIndex.channels = list.currentIndex
+            channelName = row.label
+            savedIndex.channel = 0
+            showChannel()
+        } else if (mode === "channel") {
+            savedIndex.channel = list.currentIndex
+            if (row.kind === "add") {
+                crumbs = []
+                browse()
+            } else if (row.kind === "source") {
+                if (armedRemove === row.index) {
+                    tvGuideBackend.removeSource(channelName, row.index)
+                    flash("REMOVED " + row.label.toUpperCase())
+                    showChannel()
+                } else {
+                    armedRemove = row.index
+                }
+            }
+        } else if (mode === "browse") {
+            if (row.kind === "addhere") {
+                var top = crumbs[crumbs.length - 1]
+                tvGuideBackend.addSource(channelName, top.id, top.name, top.type)
+                flash("ADDED " + top.name.toUpperCase() + " TO " + channelName.toUpperCase())
+                crumbs = []
+                savedIndex.channel = 0
+                showChannel()
+            } else if (row.kind === "open") {
+                var c = crumbs.slice()
+                c.push({ id: row.item.id, type: row.item.type, name: row.item.name })
+                crumbs = c
+                browse()
+            }
+        }
+    }
+
+    function back() {
+        if (mode === "browse") {
+            if (crumbs.length > 0) {
+                var c = crumbs.slice()
+                c.pop()
+                crumbs = c
+                browse()            // up one level (the library list at the top)
+                return
+            }
+            showChannel()
+        } else if (mode === "channel") {
+            showChannels()
+        } else {
+            sourcesRoot.goBack()
+        }
+    }
+
+    // ── layout ──────────────────────────────────────────────────────────────
+    AppBar {
+        iconSource: "../../../assets/images/settings.svg"
+        title: "Settings"
+        subtitle: sourcesRoot.mode === "channels" ? "TV GUIDE SOURCES"
+                : sourcesRoot.mode === "channel" ? "SOURCES / " + sourcesRoot.channelName.toUpperCase()
+                : "JELLYFIN" + (sourcesRoot.crumbs.length > 0
+                                ? " / " + sourcesRoot.crumbs[sourcesRoot.crumbs.length - 1].name.toUpperCase() : "")
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.topMargin: root.sh * 0.125
+        anchors.leftMargin: root.sw * 0.125
+    }
+
+    ListView {
+        id: list
+        model: sourcesRoot.rows
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.topMargin: root.sh * 0.25
+        anchors.leftMargin: root.sw * 0.115625
+        width: root.sw * 0.76875
+        height: root.sh * 0.525
+        clip: true
+        focus: true
+
+        onCurrentIndexChanged: sourcesRoot.armedRemove = -1
+
+        Keys.onUpPressed: {
+            if (count === 0) return
+            currentIndex = currentIndex > 0 ? currentIndex - 1 : count - 1
+            positionViewAtIndex(currentIndex, ListView.Contain)
+        }
+        Keys.onDownPressed: {
+            if (count === 0) return
+            currentIndex = currentIndex < count - 1 ? currentIndex + 1 : 0
+            positionViewAtIndex(currentIndex, ListView.Contain)
+        }
+        Keys.onReturnPressed: sourcesRoot.select()
+        Keys.onRightPressed: {
+            // Right opens folders / channels too (not add or remove).
+            var row = sourcesRoot.rows[currentIndex]
+            if (row && (row.kind === "open" || row.kind === "channel")) sourcesRoot.select()
+        }
+        Keys.onPressed: function(event) {
+            if (event.key === Qt.Key_Escape || event.key === Qt.Key_Backspace
+                || event.key === Qt.Key_Back || event.key === Qt.Key_Left) {
+                sourcesRoot.back()
+                event.accepted = true
+            }
+        }
+
+        delegate: Item {
+            width: list.width
+            height: root.sh * 0.0583333
+            property bool sel: list.currentIndex === index
+            property bool armed: modelData.kind === "source" && sourcesRoot.armedRemove === modelData.index
+
+            Rectangle {
+                anchors.fill: parent
+                color: parent.sel ? root.accentColor : "transparent"
+            }
+            Text {
+                id: labelText
+                text: parent.armed ? "PRESS AGAIN TO REMOVE" : modelData.label
+                color: parent.sel ? root.surfaceColor
+                       : (modelData.kind === "leaf" ? root.tertiaryColor : root.primaryColor)
+                font.family: root.globalFont
+                font.capitalization: Font.AllUppercase
+                font.pixelSize: root.sh * 0.05
+                elide: Text.ElideRight
+                width: parent.width - valueText.width - root.sw * 0.03
+                anchors.verticalCenter: parent.verticalCenter
+                leftPadding: root.sw * 0.009375
+                topPadding: root.sh * 0.0041667
+                bottomPadding: root.sh * 0.00625
+            }
+            Text {
+                id: valueText
+                text: (modelData.value || "")
+                      + ((modelData.kind === "open" || modelData.kind === "channel") ? "  ►" : "")
+                color: parent.sel ? root.surfaceColor : root.tertiaryColor
+                font.family: root.globalFont
+                font.capitalization: Font.AllUppercase
+                font.pixelSize: root.sh * 0.0333333
+                anchors.right: parent.right
+                anchors.rightMargin: root.sw * 0.009375
+                anchors.verticalCenter: parent.verticalCenter
+            }
+        }
+    }
+
+    // Loading / error / empty message
+    Text {
+        visible: sourcesRoot.status !== ""
+        text: sourcesRoot.status
+        color: root.secondaryColor
+        font.family: root.globalFont
+        font.pixelSize: root.sh * 0.0375
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.WordWrap
+        width: root.sw * 0.7
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: sourcesRoot.rows.length > 0 ? root.sh * 0.62 : root.sh * 0.42
+    }
+
+    // "ADDED …" / "REMOVED …" confirmation
+    Rectangle {
+        visible: sourcesRoot.toast !== ""
+        color: root.accentColor
+        width: toastText.implicitWidth + root.sw * 0.04
+        height: toastText.implicitHeight + root.sh * 0.02
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: root.sh * 0.16
+        Text {
+            id: toastText
+            anchors.centerIn: parent
+            text: sourcesRoot.toast
+            color: root.surfaceColor
+            font.family: root.globalFont
+            font.pixelSize: root.sh * 0.0333333
+        }
+        Timer { id: toastTimer; interval: 2500; onTriggered: sourcesRoot.toast = "" }
+    }
+
+    Text {
+        text: root.hints.back + ":BACK " + root.hints.navigate + ":NAVIGATE " + root.hints.select
+              + (sourcesRoot.mode === "browse" ? ":OPEN / ADD" : sourcesRoot.mode === "channel" ? ":ADD / REMOVE" : ":SELECT")
+        color: root.tertiaryColor
+        font.family: root.globalFont
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.bottomMargin: root.sh * 0.1041667
+        anchors.leftMargin: root.sw * 0.125
+        font.pixelSize: root.sh * 0.0333333
+    }
+}

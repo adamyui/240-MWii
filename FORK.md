@@ -396,6 +396,23 @@ By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
   channel joins live, and its number shows top-right for a second, like a
   cable box. Elsewhere in the app RB / LB still work as Right / Left.
 
+### Jellyfin sources
+
+Channels can also pull from a Jellyfin server — for example, Toonami can
+play your "Anime Series" playlist alongside (or instead of) its folder.
+
+1. Sign in to Jellyfin from the Jellyfin module first (the guide uses that
+   sign-in).
+2. **Settings → TV Guide → TV Guide Sources**, pick a channel.
+3. **+ Add Jellyfin Source**, browse to a playlist, library, folder,
+   collection, series or season, and pick **+ Add "…"** at the top of it.
+
+Select a source twice to remove it. A source can name a channel that has no
+folder; it then becomes a Jellyfin-only channel. Videos stream directly
+(no transcoding). Item lists are cached and refreshed every 15 minutes, so
+the guide still works for a while if the server is down. Sources are saved
+in `tv_guide_sources.json` in the data folder.
+
 ## VCR Display (front-panel OLED)
 
 `scripts/oled-clock.py` drives the 0.96" SSD1306 screen: a 12-hour clock with

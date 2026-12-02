@@ -124,19 +124,23 @@ FocusScope {
             var badge = watchRoot.announce
                         ? [ "--script-opts-append=channel-osd=" + (watchRoot.channel + 1) ] : []
             watchRoot.announce = false
+            // Jellyfin streams need the token (local files ignore it).
+            var jfToken = a.remote ? tvGuideBackend.jellyfinToken() : ""
             if (asRun) {
                 // The EDL already starts at the live offset and ends at the
                 // program's last bumper.
                 mpvController.loadAndPlay(a.edl, 0, 0, -2, [], [], false, -1, 0.0, "",
                                           false, "", false, [], 0.0, false,
                                           [ "--force-media-title=" + (a.programTitle || a.title),
-                                            "--script-opts-append=osc-show-title=yes" ].concat(badge))
+                                            "--script-opts-append=osc-show-title=yes" ].concat(badge),
+                                          jfToken)
             } else {
                 mpvController.loadAndPlay(a.file, a.offsetSec, 0, -2, [], [], false, -1, 0.0, "",
                                           false, "", false, [], 0.0, false,
                                           [ "--end=" + a.playSec.toFixed(1),
                                             "--force-media-title=" + a.title,
-                                            "--script-opts-append=osc-show-title=yes" ].concat(badge))
+                                            "--script-opts-append=osc-show-title=yes" ].concat(badge),
+                                          jfToken)
             }
         }
     }
