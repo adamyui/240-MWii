@@ -363,6 +363,12 @@ By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
   half-hour mark, and bumpers fill the rest: a 22-minute episode gets 8
   minutes of bumpers, a 31-minute special runs to the hour, and a
   95-minute movie runs to the 2-hour mark.
+- **Mid-show break:** about half of that spare time airs as a commercial
+  break exactly halfway through the video, and the rest plays after it. The
+  break uses whole bumpers only, so none is cut off mid-show. For example, a
+  22-minute episode gets about 4 minutes of bumpers at 11:00 and about 4
+  minutes at the end. If even one bumper won't fit in half the spare time
+  (say, a 29½-minute episode), all of the spare time goes at the end.
 - **Short videos** (under 12 minutes, like Classic Cartoons) are packed into
   **30-minute blocks**, and bumpers fill the end of each block.
 - **Around midnight** only videos that finish by midnight are picked.

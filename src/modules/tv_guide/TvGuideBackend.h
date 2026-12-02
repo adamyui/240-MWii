@@ -21,7 +21,9 @@ class QProcess;
 // Each channel gets a random schedule per day (seeded by channel + date, so it
 // is stable across restarts and new every day):
 //   • a long video plays in full; its slot runs to the next half-hour mark
-//     (min 30 min) and the time after it is filled with random bumpers
+//     (min 30 min) and the spare time is filled with random bumpers: about
+//     half as a break exactly in the middle of the video (whole bumpers
+//     only), the rest after it
 //   • short videos (< kShortMs) are packed into 30-minute blocks, the rest of
 //     the block filled with bumpers
 //   • near midnight only videos that fit before it are picked, so nothing is
@@ -90,6 +92,7 @@ public:
         int group = -1;
         bool bumper = false;
         bool block = false;    // part of a shorts block
+        qint64 seek = 0;       // where in the file this airing starts (second half)
     };
 private:
 

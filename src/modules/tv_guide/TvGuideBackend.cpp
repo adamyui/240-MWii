@@ -294,6 +294,18 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
                             : slotsFor(d) * kHalfHourMs <= remaining;
     };
 
+    // The next bumper from the shuffle-bag (peek leaves it there).
+    auto peekBumper = [&]() -> int {
+        if (fillPos >= fillBag.size()) { fillBag = shuffled(fillPool, lastFill); fillPos = 0; }
+        return fillBag[fillPos];
+    };
+    auto takeBumper = [&]() -> int {
+        const int b = peekBumper();
+        ++fillPos;
+        lastFill = b;
+        return b;
+    };
+
     // Fill [from, to) with random bumpers (the last one stops at `to`). With
     // no bumpers, the time stays blank: the previous airing's slot covers it.
     auto fill = [&](qint64 from, qint64 to, int group, bool block) {
@@ -304,9 +316,7 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
         }
         qint64 cur = from;
         for (int guard = 0; cur < to && guard < 2000; ++guard) {
-            if (fillPos >= fillBag.size()) { fillBag = shuffled(fillPool, lastFill); fillPos = 0; }
-            const int b = fillBag[fillPos++];
-            lastFill = b;
+            const int b = takeBumper();
             const qint64 end = std::min(cur + m_videos[b].durMs, to);
             out.append(Airing{ cur, end, end, b, group, true, block });
             cur = end;
@@ -362,10 +372,39 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
             fill(cur, blockEnd, g, true);
             t = blockEnd;
         } else {
-            // Plays in full; bumpers up to the next half-hour mark.
+            // Plays in full; bumpers up to the next half-hour mark. About half
+            // of that spare time is a break exactly in the middle of the
+            // video (whole bumpers only, so none is cut short there); the
+            // rest follows it. If not even one bumper fits in half the spare
+            // time, all of it goes at the end.
             const qint64 slotEnd = t + slotsFor(dur) * kHalfHourMs;
-            out.append(Airing{ t, t + dur, t + dur, v, g, false, false });
-            fill(t + dur, slotEnd, g, false);
+            const qint64 midTarget = (slotEnd - t - dur) / 2;
+            QVector<int> midBreak;
+            qint64 midLen = 0;
+            if (!fillPool.isEmpty()) {
+                for (int guard = 0; guard < 200; ++guard) {
+                    const qint64 bd = m_videos[peekBumper()].durMs;
+                    if (midLen + bd > midTarget) break;
+                    midBreak << takeBumper();
+                    midLen += bd;
+                }
+            }
+            if (midBreak.isEmpty()) {
+                out.append(Airing{ t, t + dur, t + dur, v, g, false, false });
+                fill(t + dur, slotEnd, g, false);
+            } else {
+                const qint64 half = dur / 2;
+                out.append(Airing{ t, t + half, t + half, v, g, false, false });
+                qint64 cur = t + half;
+                for (int b : midBreak) {
+                    const qint64 bd = m_videos[b].durMs;
+                    out.append(Airing{ cur, cur + bd, cur + bd, b, g, true, false });
+                    cur += bd;
+                }
+                const qint64 rest = dur - half;
+                out.append(Airing{ cur, cur + rest, cur + rest, v, g, false, false, half });
+                fill(cur + rest, slotEnd, g, false);
+            }
             t = slotEnd;
         }
     }
@@ -463,15 +502,18 @@ QVariantMap TvGuideBackend::airingAt(int channel, double atMsD) {
     r["start"]     = double(a.start);
     r["playEnd"]   = double(a.playEnd);
     r["slotEnd"]   = double(a.slotEnd);
-    r["offsetSec"] = double(at - a.start) / 1000.0;
-    r["playSec"]   = double(a.playEnd - a.start) / 1000.0;
+    // Positions in the file (the second half of a split program starts
+    // mid-file): where to start, and where to stop (mpv --end is absolute).
+    r["offsetSec"] = double(at - a.start + a.seek) / 1000.0;
+    r["playSec"]   = double(a.playEnd - a.start + a.seek) / 1000.0;
     // …and the whole program it belongs to (what the guide shows).
     r["programTitle"] = progTitle;
     r["programStart"] = double(day[f].start);
     r["programEnd"]   = double(day[l].slotEnd);
 
     // The rest of this program as one mpv EDL timeline: what's airing now
-    // (from the live offset) plus the bumpers after it, so they play as one
+    // (from the live offset) plus the bumpers after it (and, for a program
+    // split by a mid break, its second half), so they play as one
     // run instead of a new player per bumper. Paths use EDL's %length%
     // escaping, so commas/semicolons in names are safe.
     {
@@ -485,7 +527,7 @@ QVariantMap TvGuideBackend::airingAt(int channel, double atMsD) {
             // the file name itself.
             segs << QLatin1Char('%') + QString::number(path.toUtf8().size()) + QLatin1Char('%')
                     + path + QLatin1Char(',')
-                    + QString::number(double(from - day[k].start) / 1000.0, 'f', 3) + QLatin1Char(',')
+                    + QString::number(double(from - day[k].start + day[k].seek) / 1000.0, 'f', 3) + QLatin1Char(',')
                     + QString::number(double(len) / 1000.0, 'f', 3);
         }
         r["edl"] = segs.size() > 1 ? QStringLiteral("edl://") + segs.join(QLatin1Char(';')) : QString();
