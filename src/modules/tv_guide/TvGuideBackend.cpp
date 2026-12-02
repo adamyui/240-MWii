@@ -842,8 +842,13 @@ void TvGuideBackend::jellyfinBrowse(const QString &parentId, const QString &pare
     connect(reply, &QNetworkReply::finished, this, [this, reply, parentId]() {
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError) {
-            emit jellyfinBrowseFailed(parentId, QStringLiteral("COULD NOT REACH JELLYFIN\n\n")
-                                                + reply->errorString().toUpper());
+            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            qWarning("[TvGuide] Jellyfin browse %s failed: HTTP %d, %s",
+                     qPrintable(reply->url().toString(QUrl::RemoveQuery)), status,
+                     qPrintable(reply->errorString()));
+            emit jellyfinBrowseFailed(parentId, QStringLiteral("COULD NOT REACH JELLYFIN")
+                                                + (status ? QStringLiteral(" (HTTP %1)").arg(status) : QString())
+                                                + QStringLiteral("\n\n") + reply->errorString().toUpper());
             return;
         }
         QVariantList items;
@@ -944,8 +949,10 @@ void TvGuideBackend::startRemote() {
                 m_remoteItems.insert(id, parseRemoteItems(reply->readAll()));
                 m_remoteDown.remove(id);
             } else {
-                qWarning("[TvGuide] Jellyfin source %s: %s (left out; SSD only)",
-                         qPrintable(id), qPrintable(reply->errorString()));
+                qWarning("[TvGuide] Jellyfin source %s: HTTP %d, %s (left out; SSD only)",
+                         qPrintable(id),
+                         reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(),
+                         qPrintable(reply->errorString()));
             }
             --m_remotePending;
             maybeFinish();
