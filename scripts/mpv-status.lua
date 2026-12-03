@@ -26,6 +26,18 @@ local state = {
 local channel = mp.get_opt("channel-osd")
 if channel == "" then channel = nil end
 state.channel = channel ~= nil       -- channel number showing
+local channel_name = mp.get_opt("channel-osd-name")
+if channel_name == "" then channel_name = nil end
+
+-- Text into an ASS event as-is (no override blocks, no \N escapes).
+local function ass_escape(s)
+    s = tostring(s or "")
+    s = s:gsub("\\", "\\\239\187\191")   -- a zero-width no-break space after "\"
+    s = s:gsub("{", "\\{")
+    s = s:gsub("}", "\\}")
+    s = s:gsub("\n", " ")
+    return s
+end
 
 local play_timer = nil
 local seek_timer = nil
@@ -70,11 +82,26 @@ local function render()
     end
 
     if state.channel then
-        -- Big channel number, top-right, outlined so it reads on any picture.
+        -- Big channel number top-right and the channel's name top-left,
+        -- outlined so they read on any picture. Kept well inside the edges:
+        -- a CRT's overscan hides more than the margins other icons use.
         local fs = math.floor(h * 0.12)
+        local mx, my = math.floor(w * 0.10), math.floor(h * 0.09)
+        local yc = my + math.floor(fs / 2)
         ev[#ev + 1] = string.format(
-            "{\\an9\\pos(%d,%d)\\fnVCR OSD Mono\\fs%d\\bord%d\\shad0\\1c%s\\3c%s}%s",
-            w - m, m, fs, math.max(2, math.floor(fs * 0.06)), WHITE, BLACK, channel)
+            "{\\an6\\pos(%d,%d)\\fnVCR OSD Mono\\fs%d\\bord%d\\shad0\\1c%s\\3c%s}%s",
+            w - mx, yc, fs, math.max(2, math.floor(fs * 0.06)), WHITE, BLACK, channel)
+        if channel_name then
+            local nfs = math.floor(h * 0.065)
+            -- Room up to the number (monospace glyphs ≈ 0.6 em wide).
+            local room = w - 2 * mx - #channel * fs * 0.62 - nfs
+            local maxc = math.max(4, math.floor(room / (nfs * 0.62)))
+            local name = channel_name:upper()
+            if #name > maxc then name = name:sub(1, maxc) end
+            ev[#ev + 1] = string.format(
+                "{\\an4\\pos(%d,%d)\\fnVCR OSD Mono\\fs%d\\bord%d\\shad0\\1c%s\\3c%s}%s",
+                mx, yc, nfs, math.max(2, math.floor(nfs * 0.07)), WHITE, BLACK, ass_escape(name))
+        end
     elseif busy then
         local label = state.loading and "LOADING" or "BUFFERING"
         if not state.loading and state.buf_pct and state.buf_pct > 0 and state.buf_pct < 100 then
@@ -169,3 +196,121 @@ mp.observe_property("seeking", "bool", function(_, seeking)
 end)
 
 mp.observe_property("osd-dimensions", "native", function() render() end)
+
+
+-- ── TV Guide mini guide ─────────────────────────────────────────────────────
+-- The TV Guide's Watch screen opens it with Down and drives it entirely:
+--   script-message tvguide-mini <json>   show / redraw
+--   script-message tvguide-mini-hide     close
+-- json: { header, clock, hint, colors: { bg, acc, text, dim },
+--         rows: [ { num, name, title, time, sel, watching } ] }
+-- A strip at the bottom of the screen, one row per channel, the selected
+-- channel highlighted the way the app highlights list rows.
+
+local utils = require "mp.utils"
+local mini = mp.create_osd_overlay("ass-events")
+mini.z = 10
+local mini_data = nil
+
+local function hex_color(s, fallback)
+    s = tostring(s or ""):gsub("#", "")
+    if #s == 8 then s = s:sub(3) end          -- "#AARRGGBB" from Qt
+    if #s ~= 6 then s = fallback end
+    return ass_color(s)
+end
+
+local function render_mini()
+    if not mini_data then mini:remove(); return end
+    local w, h = mp.get_osd_size()
+    if not w or w <= 0 or h <= 0 then return end
+    mini.res_x, mini.res_y = w, h
+
+    local F = math.floor
+    local d = mini_data
+    local c = d.colors or {}
+    local BG  = hex_color(c.bg, "0A0094")
+    local ACC = hex_color(c.acc, "AECFFF")
+    local TXT = hex_color(c.text, "FFFFFF")
+    local DIM = hex_color(c.dim, "8480C9")
+    local rows = d.rows or {}
+
+    local x0, x1 = F(w * 0.08), F(w * 0.92)
+    local fs  = F(h * 0.042)
+    local rh  = F(h * 0.072)
+    local hh  = F(h * 0.064)
+    local fh  = F(h * 0.056)
+    local pad = F(w * 0.016)
+    local bh  = hh + rh * #rows + fh
+    local y0  = F(h * 0.93) - bh
+    local ev  = {}
+
+    local function rect(x, y, rw, rhh, col, alpha)
+        ev[#ev + 1] = string.format(
+            "{\\an7\\pos(%d,%d)\\bord0\\shad0\\1c%s\\1a&H%s&\\p1}m 0 0 l %d 0 %d %d 0 %d{\\p0}",
+            F(x), F(y), col, alpha, F(rw), F(rw), F(rhh), F(rhh))
+    end
+    local function text(an, x, y, size, col, s, clip)
+        local cl = ""
+        if clip then
+            cl = string.format("\\clip(%d,%d,%d,%d)", F(clip[1]), F(clip[2]), F(clip[3]), F(clip[4]))
+        end
+        ev[#ev + 1] = string.format(
+            "{\\an%d\\pos(%d,%d)\\fnVCR OSD Mono\\fs%d\\bord0\\shad0\\1c%s%s}%s",
+            an, F(x), F(y), F(size), col, cl, ass_escape(s))
+    end
+
+    -- Box, header (title + clock) and a rule under it.
+    rect(x0, y0, x1 - x0, bh, BG, "10")
+    text(4, x0 + pad, y0 + hh / 2, fs, ACC, d.header or "TV GUIDE")
+    text(6, x1 - pad, y0 + hh / 2, fs, TXT, d.clock or "")
+    rect(x0 + pad, y0 + hh - 2, x1 - x0 - 2 * pad, 2, DIM, "00")
+
+    -- Columns: number | channel name | what's on | time (right-aligned).
+    local colNum   = x0 + pad
+    local colName  = colNum + fs * 2.4
+    local colTitle = colName + (x1 - x0) * 0.31
+    local colTime  = x1 - pad
+    local timeW    = fs * 0.6 * 9.5          -- "12:30-1:00"
+    -- Whole characters that fit a column (VCR OSD Mono is ~0.6 em wide).
+    local function fit(str, width)
+        str = string.upper(str or "")
+        local n = math.max(1, F(width / (fs * 0.6)))
+        if #str > n then str = str:sub(1, n) end
+        return str
+    end
+
+    for i, r in ipairs(rows) do
+        local ry = y0 + hh + (i - 1) * rh
+        local yc = ry + rh / 2
+        local fg, fg2, numc = TXT, DIM, (r.watching and ACC or TXT)
+        if r.sel then
+            rect(x0 + pad / 2, ry + 2, x1 - x0 - pad, rh - 4, ACC, "00")
+            fg, fg2, numc = BG, BG, BG
+        end
+        text(4, colNum, yc, fs, numc, r.num)
+        text(4, colName, yc, fs, fg, fit(r.name, colTitle - colName - pad),
+             { colName, ry, colTitle - pad, ry + rh })
+        text(4, colTitle, yc, fs, fg2, fit(r.title, colTime - timeW - pad - colTitle),
+             { colTitle, ry, colTime - timeW - pad, ry + rh })
+        text(6, colTime, yc, fs, fg2, r.time or "")
+    end
+
+    text(4, x0 + pad, y0 + hh + rh * #rows + fh / 2, fs * 0.8, DIM, d.hint or "")
+
+    mini.data = table.concat(ev, "\n")
+    mini:update()
+end
+
+mp.register_script_message("tvguide-mini", function(json)
+    local d = utils.parse_json(json or "")
+    if type(d) ~= "table" then return end
+    mini_data = d
+    render_mini()
+end)
+
+mp.register_script_message("tvguide-mini-hide", function()
+    mini_data = nil
+    mini:remove()
+end)
+
+mp.observe_property("osd-dimensions", "native", function() render_mini() end)

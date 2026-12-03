@@ -493,6 +493,12 @@ void MpvController::sendKey(const QString &key) {
     sendCommand({"keypress", key});
 }
 
+void MpvController::scriptMessage(const QStringList &args) {
+    QJsonArray cmd{ QStringLiteral("script-message") };
+    for (const QString &a : args) cmd.append(a);
+    sendCommand(cmd);
+}
+
 void MpvController::showOsdSkipPrompt() {
     sendCommand({"script-message", "skip-overlay-state", "1"});
     sendCommand({"keypress", "DOWN"});

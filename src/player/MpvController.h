@@ -46,6 +46,8 @@ public:
     Q_INVOKABLE void stop();
     Q_INVOKABLE void seekTo(int positionMs);
     Q_INVOKABLE void sendKey(const QString &key);
+    // 240-MWii: mpv "script-message" (args[0] is the message name).
+    Q_INVOKABLE void scriptMessage(const QStringList &args);
     Q_INVOKABLE void showOsdSkipPrompt();
     Q_INVOKABLE void clearOsdPrompt();
 

@@ -393,8 +393,13 @@ By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
   countdown to the next program. **Back** returns to the guide.
 - **Changing channel** while watching: **CH+ / CH-** on a remote (or
   Page Up / Page Down on a keyboard), **RB / LB** on a controller. The next
-  channel joins live, and its number shows top-right for a second, like a
-  cable box. Elsewhere in the app RB / LB still work as Right / Left.
+  channel joins live, and its number (top-right) and name (top-left) show
+  for a second, like a cable box. Elsewhere in the app RB / LB still work as
+  Right / Left.
+- **Down** while watching opens a mini guide along the bottom: the channel
+  you're on with the ones either side, each with what's on now. **Up /
+  Down** go through every channel, **Select** changes to it, **Back**
+  closes it. The video keeps playing underneath.
 
 ### Jellyfin sources
 

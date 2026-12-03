@@ -72,13 +72,20 @@ FocusScope {
 
     // CH+ / CH-: retune to the next / previous channel (wraps around).
     function changeChannel(delta) {
+        var n = tvGuideBackend.channels().length
+        if (n < 2) return
+        tuneChannel((channel + delta + n) % n)
+    }
+
+    function tuneChannel(index) {
         var list = tvGuideBackend.channels()
-        if (list.length < 2) return
+        if (index < 0 || index >= list.length) return
+        if (miniOpen) closeMini()
         var wasPlaying = playing
         playing = false                 // the old player's end is ignored
         retuneTimer.stop()
         startTimer.stop()
-        channel = (channel + delta + list.length) % list.length
+        channel = index
         channelName = list[channel].name
         lastPlayEnd = 0
         failures = 0
@@ -88,6 +95,107 @@ FocusScope {
         // Nothing to start (stand by): stop the old channel's video.
         // (Starting a new one replaces it by itself.)
         if (wasPlaying && !startTimer.running) mpvController.stop()
+    }
+
+    // ── Mini guide (Down while watching) ────────────────────────────────────
+    // A strip at the bottom: the channel above, the selected one and the one
+    // below, with what's on each. Up / Down move through every channel
+    // (wrapping), Select tunes, Back closes. mpv draws it over the video
+    // (mpv-status.lua); the QML copy below covers stand by / tuning.
+    property bool miniOpen: false
+    property int miniSel: 0
+    property var miniRows: []
+    property string miniClock: ""
+    property bool miniSent: false       // the current mpv has been sent it
+
+    function fmtShort(ms) {
+        var d = new Date(ms)
+        var h = d.getHours() % 12, m = d.getMinutes()
+        return (h === 0 ? 12 : h) + ":" + (m < 10 ? "0" : "") + m
+    }
+
+    function buildMiniRows() {
+        var list = tvGuideBackend.channels()
+        var n = list.length
+        if (n === 0) return []
+        var idx = n <= 2 ? (n === 1 ? [0] : [0, 1])
+                         : [(miniSel - 1 + n) % n, miniSel, (miniSel + 1) % n]
+        var t = Date.now(), rows = []
+        for (var k = 0; k < idx.length; k++) {
+            var i = idx[k]
+            var a = tvGuideBackend.airingAt(i, t)
+            var title = "", time = ""
+            if (!a.valid) {
+                title = "NOTHING SCHEDULED"
+            } else if (a.blank) {
+                title = "STAND BY" + (a.nextTitle ? "  NEXT: " + a.nextTitle : "")
+            } else {
+                title = a.programTitle || a.title || ""
+                time = fmtShort(a.programStart) + "-" + fmtShort(a.programEnd)
+            }
+            rows.push({ num: String(i + 1), name: list[i].name, title: title, time: time,
+                        sel: i === miniSel, watching: i === channel })
+        }
+        return rows
+    }
+
+    function showMini() {
+        miniRows = buildMiniRows()
+        miniClock = fmtTime(Date.now())
+        if (!playing) return
+        miniSent = true
+        mpvController.scriptMessage([ "tvguide-mini", JSON.stringify({
+            header: "TV GUIDE",
+            clock: miniClock,
+            hint: root.hints.navigate + ":CHANNELS  " + root.hints.select + ":WATCH  "
+                  + root.hints.back + ":CLOSE",
+            colors: { bg: String(root.surfaceColor), acc: String(root.accentColor),
+                      text: String(root.primaryColor), dim: String(root.tertiaryColor) },
+            rows: miniRows }) ])
+    }
+
+    function openMini() {
+        if (tvGuideBackend.channels().length === 0) return
+        miniSel = channel
+        miniOpen = true
+        showMini()
+    }
+
+    function closeMini() {
+        miniOpen = false
+        if (playing) mpvController.scriptMessage([ "tvguide-mini-hide" ])
+    }
+
+    function moveMini(delta) {
+        var n = tvGuideBackend.channels().length
+        if (n === 0) return
+        miniSel = (miniSel + delta + n) % n
+        showMini()
+    }
+
+    // While open: Up / Down / Select / Back belong to the mini guide.
+    function miniKey(event) {
+        var k = event.key
+        if (k === Qt.Key_Up) { moveMini(-1); return true }
+        if (k === Qt.Key_Down) { moveMini(1); return true }
+        if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
+            if (event.isAutoRepeat) return true
+            var sel = miniSel
+            closeMini()
+            if (sel !== channel) tuneChannel(sel)
+            return true
+        }
+        if (k === Qt.Key_Escape || k === Qt.Key_Back || k === Qt.Key_Backspace) {
+            if (!event.isAutoRepeat) closeMini()
+            return true
+        }
+        if (k === Qt.Key_Left || k === Qt.Key_Right) return true
+        return false                    // CH+/CH- etc. carry on as usual
+    }
+
+    Timer {   // keep the clock / what's-on current while it's up
+        interval: 20000; repeat: true; running: watchRoot.miniOpen
+        onTriggered: watchRoot.showMini()
     }
 
     function channelDelta(key) {
@@ -120,9 +228,12 @@ FocusScope {
         onTriggered: {
             var a = pending
             watchRoot.playing = true
-            // mpv-status.lua shows this top-right for 1 s instead of LOADING.
+            watchRoot.miniSent = false   // a new mpv: the mini guide goes again once it's up
+            // mpv-status.lua shows the number top-right and the name top-left
+            // for 1 s instead of LOADING.
             var badge = watchRoot.announce
-                        ? [ "--script-opts-append=channel-osd=" + (watchRoot.channel + 1) ] : []
+                        ? [ "--script-opts-append=channel-osd=" + (watchRoot.channel + 1),
+                            "--script-opts-append=channel-osd-name=" + watchRoot.channelName ] : []
             watchRoot.announce = false
             // Jellyfin streams need the token (local files ignore it).
             var jfToken = a.remote ? tvGuideBackend.jellyfinToken() : ""
@@ -147,6 +258,12 @@ FocusScope {
 
     Connections {
         target: mpvController
+        // The first position report means mpv is listening: (re)send an open
+        // mini guide to a player that started after it was opened.
+        function onPositionChanged(ms) {
+            if (watchRoot.miniOpen && watchRoot.playing && !watchRoot.miniSent)
+                watchRoot.showMini()
+        }
         function onPlaybackEnded(finalPositionMs, finalDurationMs, reason) {
             if (!watchRoot.playing) return
             watchRoot.playing = false
@@ -175,6 +292,15 @@ FocusScope {
 
     // Keys reach mpv through the app on the Pi (same as the other players).
     Keys.onPressed: function(event) {
+        if (watchRoot.miniOpen && watchRoot.miniKey(event)) {
+            event.accepted = true
+            return
+        }
+        if (event.key === Qt.Key_Down && !watchRoot.miniOpen) {
+            if (!event.isAutoRepeat) watchRoot.openMini()
+            event.accepted = true
+            return
+        }
         var delta = watchRoot.channelDelta(event.key)
         if (delta !== 0) {
             if (!event.isAutoRepeat) watchRoot.changeChannel(delta)
@@ -245,8 +371,25 @@ FocusScope {
             }
         }
 
-        // Channel number, top-right for a second (mpv draws its own while
-        // video is up; this one covers tuning and stand by).
+        // Channel number top-right and name top-left for a second (mpv draws
+        // its own while video is up; these cover tuning and stand by).
+        Text {
+            id: channelNameBadge
+            visible: channelBadge.visible
+            text: watchRoot.channelName
+            color: "white"
+            style: Text.Outline
+            styleColor: "black"
+            font.family: root.globalFont
+            font.capitalization: Font.AllUppercase
+            font.pixelSize: root.sh * 0.065
+            elide: Text.ElideRight
+            anchors.verticalCenter: channelBadge.verticalCenter
+            anchors.left: parent.left
+            anchors.leftMargin: root.sw * 0.10
+            anchors.right: channelBadge.left
+            anchors.rightMargin: root.sw * 0.04
+        }
         Text {
             id: channelBadge
             function flash() { visible = true; badgeTimer.restart() }
@@ -259,13 +402,14 @@ FocusScope {
             font.pixelSize: root.sh * 0.12
             anchors.top: parent.top
             anchors.right: parent.right
-            anchors.topMargin: root.sh * 0.07
-            anchors.rightMargin: root.sw * 0.07
+            anchors.topMargin: root.sh * 0.09
+            anchors.rightMargin: root.sw * 0.10
             Timer { id: badgeTimer; interval: 1000; onTriggered: channelBadge.visible = false }
         }
 
         Text {
-            text: root.hints.back + ":GUIDE  CH+/CH-:CHANNEL"
+            visible: !watchRoot.miniOpen
+            text: root.hints.back + ":GUIDE  DOWN:CHANNELS  CH+/CH-:CHANNEL"
             color: root.tertiaryColor
             font.family: root.globalFont
             anchors.bottom: parent.bottom
@@ -273,6 +417,132 @@ FocusScope {
             anchors.bottomMargin: root.sh * 0.1041667
             anchors.leftMargin: root.sw * 0.125
             font.pixelSize: root.sh * 0.0333333
+        }
+
+        // Mini guide while nothing is playing (mpv draws it over video).
+        Rectangle {
+            id: miniGuide
+            visible: watchRoot.miniOpen && !watchRoot.playing
+            x: root.sw * 0.08
+            width: root.sw * 0.84
+            height: miniHeader.height + miniList.height + miniFooter.height
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: root.sh * 0.07
+            color: root.surfaceColor
+            border.color: root.tertiaryColor
+            border.width: 1
+
+            Item {
+                id: miniHeader
+                width: parent.width
+                height: root.sh * 0.064
+                Text {
+                    text: "TV GUIDE"
+                    color: root.accentColor
+                    font.family: root.globalFont
+                    font.pixelSize: root.sh * 0.042
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.left: parent.left
+                    anchors.leftMargin: root.sw * 0.016
+                }
+                Text {
+                    text: watchRoot.miniClock
+                    color: root.primaryColor
+                    font.family: root.globalFont
+                    font.pixelSize: root.sh * 0.042
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.right: parent.right
+                    anchors.rightMargin: root.sw * 0.016
+                }
+                Rectangle {
+                    color: root.tertiaryColor
+                    height: 2
+                    anchors.bottom: parent.bottom
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.leftMargin: root.sw * 0.016
+                    anchors.rightMargin: root.sw * 0.016
+                }
+            }
+
+            Column {
+                id: miniList
+                y: miniHeader.height
+                width: parent.width
+                Repeater {
+                    model: watchRoot.miniRows
+                    delegate: Item {
+                        width: miniList.width
+                        height: root.sh * 0.072
+                        property color fg: modelData.sel ? root.surfaceColor : root.primaryColor
+                        property color fg2: modelData.sel ? root.surfaceColor : root.tertiaryColor
+                        Rectangle {
+                            visible: modelData.sel
+                            color: root.accentColor
+                            anchors.fill: parent
+                            anchors.margins: 2
+                            anchors.leftMargin: root.sw * 0.008
+                            anchors.rightMargin: root.sw * 0.008
+                        }
+                        Text {
+                            id: miniNum
+                            x: root.sw * 0.016
+                            width: root.sh * 0.042 * 2.4
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: modelData.num
+                            color: modelData.sel ? root.surfaceColor
+                                   : (modelData.watching ? root.accentColor : root.primaryColor)
+                            font.family: root.globalFont
+                            font.pixelSize: root.sh * 0.042
+                        }
+                        Text {
+                            x: miniNum.x + miniNum.width
+                            width: parent.width * 0.31 - root.sw * 0.016
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: modelData.name
+                            elide: Text.ElideRight
+                            color: parent.fg
+                            font.family: root.globalFont
+                            font.capitalization: Font.AllUppercase
+                            font.pixelSize: root.sh * 0.042
+                        }
+                        Text {
+                            x: miniNum.x + miniNum.width + parent.width * 0.31
+                            width: miniTime.x - x - root.sw * 0.016
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: modelData.title
+                            elide: Text.ElideRight
+                            color: parent.fg2
+                            font.family: root.globalFont
+                            font.capitalization: Font.AllUppercase
+                            font.pixelSize: root.sh * 0.042
+                        }
+                        Text {
+                            id: miniTime
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.right: parent.right
+                            anchors.rightMargin: root.sw * 0.016
+                            text: modelData.time
+                            color: parent.fg2
+                            font.family: root.globalFont
+                            font.pixelSize: root.sh * 0.042
+                        }
+                    }
+                }
+            }
+
+            Text {
+                id: miniFooter
+                y: miniHeader.height + miniList.height
+                height: root.sh * 0.056
+                verticalAlignment: Text.AlignVCenter
+                x: root.sw * 0.016
+                text: root.hints.navigate + ":CHANNELS  " + root.hints.select + ":WATCH  "
+                      + root.hints.back + ":CLOSE"
+                color: root.tertiaryColor
+                font.family: root.globalFont
+                font.pixelSize: root.sh * 0.034
+            }
         }
     }
 }
