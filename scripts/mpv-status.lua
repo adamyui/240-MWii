@@ -211,6 +211,9 @@ local utils = require "mp.utils"
 local mini = mp.create_osd_overlay("ass-events")
 mini.z = 10
 local mini_data = nil
+local mini_t0 = 0        -- when the marquees started (new rows)
+local mini_timer = nil
+local render_mini
 
 local function hex_color(s, fallback)
     s = tostring(s or ""):gsub("#", "")
@@ -219,7 +222,7 @@ local function hex_color(s, fallback)
     return ass_color(s)
 end
 
-local function render_mini()
+render_mini = function()
     if not mini_data then mini:remove(); return end
     local w, h = mp.get_osd_size()
     if not w or w <= 0 or h <= 0 then return end
@@ -271,12 +274,26 @@ local function render_mini()
     local colTitle = colName + (x1 - x0) * 0.31
     local colTime  = x1 - pad
     local timeW    = fs * 0.6 * 9.5          -- "12:30-1:00"
-    -- Whole characters that fit a column (VCR OSD Mono is ~0.6 em wide).
-    local function fit(str, width)
+    -- Text wider than its column scrolls, like the app's marquees: a pause,
+    -- scroll to the end, a pause, back to the start. VCR OSD Mono glyphs
+    -- are ~0.6 em wide, so the width is known from the length.
+    local now = mp.get_time()
+    local speed = h * 0.08                   -- pixels per second
+    local scrolling = false
+    local function cell(x, y, width, col, str)
         str = string.upper(str or "")
-        local n = math.max(1, F(width / (fs * 0.6)))
-        if #str > n then str = str:sub(1, n) end
-        return str
+        local over = F(#str * fs * 0.6 - width)
+        local shift = 0
+        if over > 0 then
+            scrolling = true
+            local run = over / speed
+            local t = (now - mini_t0) % (1.5 + run + 1.5 + 0.35)
+            if t < 1.5 then shift = 0
+            elseif t < 1.5 + run then shift = (t - 1.5) * speed
+            elseif t < 3 + run then shift = over
+            else shift = over * (1 - (t - 3 - run) / 0.35) end
+        end
+        text(4, x - shift, y, fs, col, str, { x, y - rh / 2, x + width, y + rh / 2 })
     end
 
     for i, r in ipairs(rows) do
@@ -288,10 +305,8 @@ local function render_mini()
             fg, fg2, numc = BG, BG, BG
         end
         text(4, colNum, yc, fs, numc, r.num)
-        text(4, colName, yc, fs, fg, fit(r.name, colTitle - colName - pad),
-             { colName, ry, colTitle - pad, ry + rh })
-        text(4, colTitle, yc, fs, fg2, fit(r.title, colTime - timeW - pad - colTitle),
-             { colTitle, ry, colTime - timeW - pad, ry + rh })
+        cell(colName, yc, colTitle - pad - colName, fg, r.name)
+        cell(colTitle, yc, colTime - timeW - pad - colTitle, fg2, r.title)
         text(6, colTime, yc, fs, fg2, r.time or "")
     end
 
@@ -299,17 +314,27 @@ local function render_mini()
 
     mini.data = table.concat(ev, "\n")
     mini:update()
+
+    -- Redraw ~20 times a second only while something is scrolling.
+    if scrolling and not mini_timer then
+        mini_timer = mp.add_periodic_timer(0.05, render_mini)
+    elseif not scrolling and mini_timer then
+        mini_timer:kill()
+        mini_timer = nil
+    end
 end
 
 mp.register_script_message("tvguide-mini", function(json)
     local d = utils.parse_json(json or "")
     if type(d) ~= "table" then return end
     mini_data = d
+    mini_t0 = mp.get_time()
     render_mini()
 end)
 
 mp.register_script_message("tvguide-mini-hide", function()
     mini_data = nil
+    if mini_timer then mini_timer:kill(); mini_timer = nil end
     mini:remove()
 end)
 

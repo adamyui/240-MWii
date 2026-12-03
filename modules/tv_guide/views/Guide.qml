@@ -260,9 +260,8 @@ FocusScope {
             width: guideRoot.marginLeft + guideRoot.gridW - x
             spacing: root.sh * 0.01
 
-            Text {
+            ScrollText {
                 width: parent.width
-                elide: Text.ElideRight
                 text: guideRoot.channels.length > 0
                       ? "CH " + (guideRoot.highlighted + 1) + "  " + guideRoot.channels[guideRoot.highlighted].name
                       : ""
@@ -271,9 +270,8 @@ FocusScope {
                 font.capitalization: Font.AllUppercase
                 font.pixelSize: root.sh * 0.033
             }
-            Text {
+            ScrollText {
                 width: parent.width
-                elide: Text.ElideRight
                 text: guideRoot.nowInfo.valid
                       ? (guideRoot.nowInfo.blank ? "STAND BY" : guideRoot.nowInfo.show) : ""
                 color: root.primaryColor
@@ -281,9 +279,8 @@ FocusScope {
                 font.capitalization: Font.AllUppercase
                 font.pixelSize: root.sh * 0.045
             }
-            Text {
+            ScrollText {
                 width: parent.width
-                elide: Text.ElideRight
                 visible: guideRoot.nowInfo.valid && !guideRoot.nowInfo.blank
                          && guideRoot.nowInfo.episode !== guideRoot.nowInfo.show
                 text: guideRoot.nowInfo.episode || ""
@@ -316,9 +313,8 @@ FocusScope {
                            / Math.max(1, guideRoot.nowInfo.programEnd - guideRoot.nowInfo.programStart)))
                 }
             }
-            Text {
+            ScrollText {
                 width: parent.width
-                elide: Text.ElideRight
                 visible: guideRoot.nowInfo.valid === true && (guideRoot.nowInfo.nextTitle || "") !== ""
                 text: "NEXT " + (guideRoot.nowInfo.valid ? guideRoot.fmtTime(guideRoot.nowInfo.nextStart) : "")
                       + ": " + (guideRoot.nowInfo.nextTitle || "")
@@ -409,10 +405,9 @@ FocusScope {
                                 font.family: root.globalFont
                                 font.pixelSize: root.sh * 0.035
                             }
-                            Text {
+                            ScrollText {
                                 width: parent.width
                                 horizontalAlignment: Text.AlignHCenter
-                                elide: Text.ElideRight
                                 text: guideRoot.channels[row.ch] ? guideRoot.channels[row.ch].name : ""
                                 color: row.lit ? root.surfaceColor : root.secondaryColor
                                 font.family: root.globalFont
@@ -443,9 +438,8 @@ FocusScope {
                             Column {
                                 anchors.fill: parent
                                 anchors.margins: root.sh * 0.01
-                                Text {
+                                ScrollText {
                                     width: parent.width
-                                    elide: Text.ElideRight
                                     // "<" marks a program that started before this window.
                                     text: (modelData.start < guideRoot.windowStart ? "< " : "") + modelData.title
                                     color: root.primaryColor
@@ -453,9 +447,8 @@ FocusScope {
                                     font.capitalization: Font.AllUppercase
                                     font.pixelSize: root.sh * 0.03
                                 }
-                                Text {
+                                ScrollText {
                                     width: parent.width
-                                    elide: Text.ElideRight
                                     visible: (modelData.subtitle || "") !== ""
                                     text: modelData.subtitle || ""
                                     color: root.secondaryColor

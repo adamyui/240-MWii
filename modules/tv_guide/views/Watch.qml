@@ -337,10 +337,9 @@ FocusScope {
             width: root.sw * 0.7
             spacing: root.sh * 0.025
 
-            Text {
+            ScrollText {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                elide: Text.ElideRight
                 text: "CH " + (watchRoot.channel + 1) + "  " + watchRoot.channelName
                 color: root.accentColor
                 font.family: root.globalFont
@@ -495,23 +494,21 @@ FocusScope {
                             font.family: root.globalFont
                             font.pixelSize: root.sh * 0.042
                         }
-                        Text {
+                        ScrollText {
                             x: miniNum.x + miniNum.width
                             width: parent.width * 0.31 - root.sw * 0.016
                             anchors.verticalCenter: parent.verticalCenter
                             text: modelData.name
-                            elide: Text.ElideRight
                             color: parent.fg
                             font.family: root.globalFont
                             font.capitalization: Font.AllUppercase
                             font.pixelSize: root.sh * 0.042
                         }
-                        Text {
+                        ScrollText {
                             x: miniNum.x + miniNum.width + parent.width * 0.31
                             width: miniTime.x - x - root.sw * 0.016
                             anchors.verticalCenter: parent.verticalCenter
                             text: modelData.title
-                            elide: Text.ElideRight
                             color: parent.fg2
                             font.family: root.globalFont
                             font.capitalization: Font.AllUppercase
