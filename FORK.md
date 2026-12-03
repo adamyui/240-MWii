@@ -396,10 +396,13 @@ By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
   channel joins live, and its number (top-right) and name (top-left) show
   for a second, like a cable box. Elsewhere in the app RB / LB still work as
   Right / Left.
-- **Down** while watching opens a mini guide along the bottom: the channel
-  you're on with the ones either side, each with what's on now. **Up /
+- **Down** while watching opens a mini guide along the bottom: three rows
+  of the guide's grid (clock, the next 90 minutes) — the channel you're on
+  with the ones either side. **Up /
   Down** go through every channel, **Select** changes to it, **Back**
   closes it. The video keeps playing underneath.
+- Titles too long for their space scroll in a loop (a pause, then round
+  with four spaces between the end and the start).
 
 ### Jellyfin sources
 

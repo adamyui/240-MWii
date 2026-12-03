@@ -105,13 +105,20 @@ FocusScope {
     property bool miniOpen: false
     property int miniSel: 0
     property var miniRows: []
-    property string miniClock: ""
+    property double miniNow: Date.now()   // the QML copy's clock
     property bool miniSent: false       // the current mpv has been sent it
 
-    function fmtShort(ms) {
+    // Same as the guide's grid: the current half hour plus the next two.
+    readonly property double miniSlotMs: 30 * 60 * 1000
+    property double miniWindowStart: 0
+    property var miniSlots: []           // the three column headings
+
+    function fmtClock(ms) {
         var d = new Date(ms)
-        var h = d.getHours() % 12, m = d.getMinutes()
-        return (h === 0 ? 12 : h) + ":" + (m < 10 ? "0" : "") + m
+        var h = d.getHours() % 12
+        if (h === 0) h = 12
+        var m = d.getMinutes(), s = d.getSeconds()
+        return h + ":" + (m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s
     }
 
     function buildMiniRows() {
@@ -120,20 +127,27 @@ FocusScope {
         if (n === 0) return []
         var idx = n <= 2 ? (n === 1 ? [0] : [0, 1])
                          : [(miniSel - 1 + n) % n, miniSel, (miniSel + 1) % n]
-        var t = Date.now(), rows = []
+        var t = Date.now()
+        var ws = Math.floor(t / miniSlotMs) * miniSlotMs
+        var we = ws + 3 * miniSlotMs
+        miniWindowStart = ws
+        miniSlots = [fmtTime(ws), fmtTime(ws + miniSlotMs), fmtTime(ws + 2 * miniSlotMs)]
+        var rows = []
         for (var k = 0; k < idx.length; k++) {
             var i = idx[k]
-            var a = tvGuideBackend.airingAt(i, t)
-            var title = "", time = ""
-            if (!a.valid) {
-                title = "NOTHING SCHEDULED"
-            } else if (a.blank) {
-                title = "STAND BY" + (a.nextTitle ? "  NEXT: " + a.nextTitle : "")
-            } else {
-                title = a.programTitle || a.title || ""
-                time = fmtShort(a.programStart) + "-" + fmtShort(a.programEnd)
+            var progs = tvGuideBackend.programs(i, ws, we)
+            var cells = []
+            for (var j = 0; j < progs.length; j++) {
+                var p = progs[j]
+                var s0 = Math.max(p.start, ws), e0 = Math.min(p.end, we)
+                if (e0 <= s0) continue
+                cells.push({ l: (s0 - ws) / (we - ws), r: (e0 - ws) / (we - ws),
+                             // "<" marks a program that started before this window.
+                             title: (p.start < ws ? "< " : "") + (p.title || ""),
+                             subtitle: p.subtitle || "",
+                             airing: p.start <= t && t < p.end })
             }
-            rows.push({ num: String(i + 1), name: list[i].name, title: title, time: time,
+            rows.push({ num: String(i + 1), name: list[i].name, cells: cells,
                         sel: i === miniSel, watching: i === channel })
         }
         return rows
@@ -141,16 +155,15 @@ FocusScope {
 
     function showMini() {
         miniRows = buildMiniRows()
-        miniClock = fmtTime(Date.now())
         if (!playing) return
         miniSent = true
         mpvController.scriptMessage([ "tvguide-mini", JSON.stringify({
-            header: "TV GUIDE",
-            clock: miniClock,
-            hint: root.hints.navigate + ":CHANNELS  " + root.hints.select + ":WATCH  "
+            slots: miniSlots,
+            hint: root.hints.navigate + ":CHANNEL  " + root.hints.select + ":WATCH  "
                   + root.hints.back + ":CLOSE",
             colors: { bg: String(root.surfaceColor), acc: String(root.accentColor),
-                      text: String(root.primaryColor), dim: String(root.tertiaryColor) },
+                      text: String(root.primaryColor), sec: String(root.secondaryColor),
+                      dim: String(root.tertiaryColor) },
             rows: miniRows }) ])
     }
 
@@ -333,7 +346,10 @@ FocusScope {
         color: root.surfaceColor
 
         Column {
-            anchors.centerIn: parent
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.verticalCenter: parent.verticalCenter
+            // Up out of the way while the mini guide is open.
+            anchors.verticalCenterOffset: watchRoot.miniOpen ? -root.sh * 0.2 : 0
             width: root.sw * 0.7
             spacing: root.sh * 0.025
 
@@ -418,127 +434,150 @@ FocusScope {
             font.pixelSize: root.sh * 0.0333333
         }
 
-        // Mini guide while nothing is playing (mpv draws it over video).
+        // Mini guide while nothing is playing (mpv draws it over video):
+        // three rows of the guide's grid with its clock and time columns.
+        Timer {
+            interval: 1000; repeat: true; running: miniGuide.visible
+            onTriggered: watchRoot.miniNow = Date.now()
+        }
         Rectangle {
             id: miniGuide
             visible: watchRoot.miniOpen && !watchRoot.playing
+            readonly property real gridW: root.sw * 0.84
+            readonly property real chW: gridW * 0.2
+            readonly property real progW: gridW - chW
+            readonly property real rowH: root.sh * 0.095
+            readonly property real line: Math.max(1, root.sh * 0.003)
             x: root.sw * 0.08
-            width: root.sw * 0.84
-            height: miniHeader.height + miniList.height + miniFooter.height
+            width: gridW
+            height: miniHead.height + miniList.height + miniHint.height
             anchors.bottom: parent.bottom
             anchors.bottomMargin: root.sh * 0.07
             color: root.surfaceColor
-            border.color: root.tertiaryColor
-            border.width: 1
 
-            Item {
-                id: miniHeader
-                width: parent.width
-                height: root.sh * 0.064
-                Text {
-                    text: "TV GUIDE"
-                    color: root.accentColor
-                    font.family: root.globalFont
-                    font.pixelSize: root.sh * 0.042
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.left: parent.left
-                    anchors.leftMargin: root.sw * 0.016
-                }
-                Text {
-                    text: watchRoot.miniClock
-                    color: root.primaryColor
-                    font.family: root.globalFont
-                    font.pixelSize: root.sh * 0.042
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.right: parent.right
-                    anchors.rightMargin: root.sw * 0.016
-                }
+            Row {
+                id: miniHead
+                height: root.sh * 0.06
                 Rectangle {
-                    color: root.tertiaryColor
-                    height: 2
-                    anchors.bottom: parent.bottom
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.leftMargin: root.sw * 0.016
-                    anchors.rightMargin: root.sw * 0.016
+                    width: miniGuide.chW; height: miniHead.height
+                    color: root.accentColor
+                    Text {
+                        anchors.centerIn: parent
+                        text: watchRoot.fmtClock(watchRoot.miniNow)
+                        color: root.surfaceColor
+                        font.family: root.globalFont
+                        font.pixelSize: root.sh * 0.032
+                    }
+                }
+                Repeater {
+                    model: watchRoot.miniSlots
+                    delegate: Rectangle {
+                        width: miniGuide.progW / 3; height: miniHead.height
+                        color: "transparent"
+                        border.width: miniGuide.line
+                        border.color: root.tertiaryColor
+                        Text {
+                            anchors.centerIn: parent
+                            text: modelData
+                            color: root.primaryColor
+                            font.family: root.globalFont
+                            font.pixelSize: root.sh * 0.032
+                        }
+                    }
                 }
             }
 
             Column {
                 id: miniList
-                y: miniHeader.height
-                width: parent.width
+                y: miniHead.height
                 Repeater {
                     model: watchRoot.miniRows
                     delegate: Item {
-                        width: miniList.width
-                        height: root.sh * 0.072
-                        property color fg: modelData.sel ? root.surfaceColor : root.primaryColor
-                        property color fg2: modelData.sel ? root.surfaceColor : root.tertiaryColor
+                        id: miniRow
+                        width: miniGuide.gridW
+                        height: miniGuide.rowH
+                        readonly property bool lit: modelData.sel
+
+                        // Channel cell
                         Rectangle {
-                            visible: modelData.sel
-                            color: root.accentColor
-                            anchors.fill: parent
-                            anchors.margins: 2
-                            anchors.leftMargin: root.sw * 0.008
-                            anchors.rightMargin: root.sw * 0.008
+                            width: miniGuide.chW; height: parent.height
+                            color: miniRow.lit ? root.accentColor : "transparent"
+                            border.width: miniGuide.line
+                            border.color: miniRow.lit ? root.accentColor : root.tertiaryColor
+                            Column {
+                                anchors.centerIn: parent
+                                width: parent.width * 0.9
+                                Text {
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: modelData.num
+                                    color: miniRow.lit ? root.surfaceColor
+                                           : (modelData.watching ? root.accentColor : root.primaryColor)
+                                    font.family: root.globalFont
+                                    font.pixelSize: root.sh * 0.035
+                                }
+                                ScrollText {
+                                    width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: modelData.name
+                                    color: miniRow.lit ? root.surfaceColor : root.secondaryColor
+                                    font.family: root.globalFont
+                                    font.capitalization: Font.AllUppercase
+                                    font.pixelSize: root.sh * 0.024
+                                }
+                            }
                         }
-                        Text {
-                            id: miniNum
-                            x: root.sw * 0.016
-                            width: root.sh * 0.042 * 2.4
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: modelData.num
-                            color: modelData.sel ? root.surfaceColor
-                                   : (modelData.watching ? root.accentColor : root.primaryColor)
-                            font.family: root.globalFont
-                            font.pixelSize: root.sh * 0.042
-                        }
-                        ScrollText {
-                            x: miniNum.x + miniNum.width
-                            width: parent.width * 0.31 - root.sw * 0.016
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: modelData.name
-                            color: parent.fg
-                            font.family: root.globalFont
-                            font.capitalization: Font.AllUppercase
-                            font.pixelSize: root.sh * 0.042
-                        }
-                        ScrollText {
-                            x: miniNum.x + miniNum.width + parent.width * 0.31
-                            width: miniTime.x - x - root.sw * 0.016
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: modelData.title
-                            color: parent.fg2
-                            font.family: root.globalFont
-                            font.capitalization: Font.AllUppercase
-                            font.pixelSize: root.sh * 0.042
-                        }
-                        Text {
-                            id: miniTime
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.right: parent.right
-                            anchors.rightMargin: root.sw * 0.016
-                            text: modelData.time
-                            color: parent.fg2
-                            font.family: root.globalFont
-                            font.pixelSize: root.sh * 0.042
+
+                        // Program cells across the 90 minutes
+                        Repeater {
+                            model: modelData.cells
+                            delegate: Rectangle {
+                                x: miniGuide.chW + modelData.l * miniGuide.progW
+                                width: (modelData.r - modelData.l) * miniGuide.progW
+                                height: miniRow.height
+                                color: "transparent"
+                                border.width: (miniRow.lit && modelData.airing)
+                                              ? Math.max(2, root.sh * 0.007) : miniGuide.line
+                                border.color: (miniRow.lit && modelData.airing)
+                                              ? root.accentColor : root.tertiaryColor
+                                clip: true
+                                Column {
+                                    anchors.fill: parent
+                                    anchors.margins: root.sh * 0.01
+                                    ScrollText {
+                                        width: parent.width
+                                        text: modelData.title
+                                        color: root.primaryColor
+                                        font.family: root.globalFont
+                                        font.capitalization: Font.AllUppercase
+                                        font.pixelSize: root.sh * 0.03
+                                    }
+                                    ScrollText {
+                                        width: parent.width
+                                        visible: modelData.subtitle !== ""
+                                        text: modelData.subtitle
+                                        color: root.secondaryColor
+                                        font.family: root.globalFont
+                                        font.capitalization: Font.AllUppercase
+                                        font.pixelSize: root.sh * 0.022
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
 
             Text {
-                id: miniFooter
-                y: miniHeader.height + miniList.height
-                height: root.sh * 0.056
+                id: miniHint
+                y: miniHead.height + miniList.height
+                height: root.sh * 0.05
                 verticalAlignment: Text.AlignVCenter
-                x: root.sw * 0.016
-                text: root.hints.navigate + ":CHANNELS  " + root.hints.select + ":WATCH  "
+                text: root.hints.navigate + ":CHANNEL  " + root.hints.select + ":WATCH  "
                       + root.hints.back + ":CLOSE"
                 color: root.tertiaryColor
                 font.family: root.globalFont
-                font.pixelSize: root.sh * 0.034
+                font.pixelSize: root.sh * 0.0333333
             }
         }
     }

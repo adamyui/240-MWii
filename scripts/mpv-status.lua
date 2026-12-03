@@ -202,17 +202,23 @@ mp.observe_property("osd-dimensions", "native", function() render() end)
 -- The TV Guide's Watch screen opens it with Down and drives it entirely:
 --   script-message tvguide-mini <json>   show / redraw
 --   script-message tvguide-mini-hide     close
--- json: { header, clock, hint, colors: { bg, acc, text, dim },
---         rows: [ { num, name, title, time, sel, watching } ] }
--- A strip at the bottom of the screen, one row per channel, the selected
--- channel highlighted the way the app highlights list rows.
+-- json: { slots: [3 column times], hint,
+--         colors: { bg, acc, text, sec, dim },
+--         rows: [ { num, name, sel, watching,
+--                   cells: [ { l, r, title, subtitle, airing } ] } ] }
+--   (l / r: where a program starts / ends across the 90 minutes, 0..1)
+-- Drawn like three rows of the guide's own grid: a clock cell and three
+-- half-hour columns on top, then a channel cell and program cells per row.
+-- Text too long for its cell scrolls in a loop (four spaces, then the start
+-- again), like the app's marquees.
 
 local utils = require "mp.utils"
 local mini = mp.create_osd_overlay("ass-events")
 mini.z = 10
 local mini_data = nil
-local mini_t0 = 0        -- when the marquees started (new rows)
+local mini_t0 = 0         -- when the marquees started (new rows)
 local mini_timer = nil
+local mini_timer_iv = 0
 local render_mini
 
 local function hex_color(s, fallback)
@@ -222,8 +228,15 @@ local function hex_color(s, fallback)
     return ass_color(s)
 end
 
+local function set_timer(iv)
+    if iv == mini_timer_iv then return end
+    if mini_timer then mini_timer:kill(); mini_timer = nil end
+    mini_timer_iv = iv
+    if iv > 0 then mini_timer = mp.add_periodic_timer(iv, render_mini) end
+end
+
 render_mini = function()
-    if not mini_data then mini:remove(); return end
+    if not mini_data then mini:remove(); set_timer(0); return end
     local w, h = mp.get_osd_size()
     if not w or w <= 0 or h <= 0 then return end
     mini.res_x, mini.res_y = w, h
@@ -234,94 +247,113 @@ render_mini = function()
     local BG  = hex_color(c.bg, "0A0094")
     local ACC = hex_color(c.acc, "AECFFF")
     local TXT = hex_color(c.text, "FFFFFF")
+    local SEC = hex_color(c.sec, "C2BFE4")
     local DIM = hex_color(c.dim, "8480C9")
     local rows = d.rows or {}
+    local slots = d.slots or {}
 
-    local x0, x1 = F(w * 0.08), F(w * 0.92)
-    local fs  = F(h * 0.042)
-    local rh  = F(h * 0.072)
-    local hh  = F(h * 0.064)
-    local fh  = F(h * 0.056)
-    local pad = F(w * 0.016)
-    local bh  = hh + rh * #rows + fh
-    local y0  = F(h * 0.93) - bh
-    local ev  = {}
+    -- The guide's proportions (Guide.qml), with shorter rows.
+    local x0    = w * 0.08
+    local gridW = w * 0.84
+    local chW   = gridW * 0.2
+    local progW = gridW - chW
+    local hh    = h * 0.06
+    local rh    = h * 0.095
+    local fh    = h * 0.05
+    local line  = math.max(1, F(h * 0.003))
+    local thick = math.max(2, F(h * 0.007))
+    local y0    = h * 0.93 - (hh + rh * #rows + fh)
+    local now   = mp.get_time()
+    local speed = h * 0.08                    -- pixels per second
+    local scrolling = false
+    local ev = {}
 
     local function rect(x, y, rw, rhh, col, alpha)
+        if rw < 1 or rhh < 1 then return end
         ev[#ev + 1] = string.format(
             "{\\an7\\pos(%d,%d)\\bord0\\shad0\\1c%s\\1a&H%s&\\p1}m 0 0 l %d 0 %d %d 0 %d{\\p0}",
-            F(x), F(y), col, alpha, F(rw), F(rw), F(rhh), F(rhh))
+            F(x), F(y), col, alpha or "00", F(rw), F(rw), F(rhh), F(rhh))
     end
-    local function text(an, x, y, size, col, s, clip)
+    local function outline(x, y, rw, rhh, col, b)       -- a border, drawn inside
+        rect(x, y, rw, b, col); rect(x, y + rhh - b, rw, b, col)
+        rect(x, y, b, rhh, col); rect(x + rw - b, y, b, rhh, col)
+    end
+    local function text(an, x, y, size, col, body, clip)
         local cl = ""
         if clip then
             cl = string.format("\\clip(%d,%d,%d,%d)", F(clip[1]), F(clip[2]), F(clip[3]), F(clip[4]))
         end
         ev[#ev + 1] = string.format(
             "{\\an%d\\pos(%d,%d)\\fnVCR OSD Mono\\fs%d\\bord0\\shad0\\1c%s%s}%s",
-            an, F(x), F(y), F(size), col, cl, ass_escape(s))
+            an, F(x), F(y), F(size), col, cl, body)
+    end
+    -- One line in a box of `width` from x (top at y): still if it fits
+    -- (left or centred), else looping. VCR OSD Mono glyphs are ~0.6 em.
+    local function line_in(x, y, width, size, col, str, centre, cy0, cy1)
+        str = string.upper(str or "")
+        if str == "" or width < 4 then return end
+        local cw = size * 0.6
+        local tw = #str * cw
+        local clip = { x, cy0, x + width, cy1 }
+        if tw <= width then
+            if centre then x = x + (width - tw) / 2 end
+            text(7, x, y, size, col, ass_escape(str), clip)
+            return
+        end
+        scrolling = true
+        local lap = (#str + 4) * cw
+        local t = (now - mini_t0) % (1.5 + lap / speed)
+        local shift = t < 1.5 and 0 or (t - 1.5) * speed
+        local body = ass_escape(str) .. "\\h\\h\\h\\h" .. ass_escape(str)
+        text(7, x - shift, y, size, col, body, clip)
     end
 
-    -- Box, header (title + clock) and a rule under it.
-    rect(x0, y0, x1 - x0, bh, BG, "10")
-    text(4, x0 + pad, y0 + hh / 2, fs, ACC, d.header or "TV GUIDE")
-    text(6, x1 - pad, y0 + hh / 2, fs, TXT, d.clock or "")
-    rect(x0 + pad, y0 + hh - 2, x1 - x0 - 2 * pad, 2, DIM, "00")
-
-    -- Columns: number | channel name | what's on | time (right-aligned).
-    local colNum   = x0 + pad
-    local colName  = colNum + fs * 2.4
-    local colTitle = colName + (x1 - x0) * 0.31
-    local colTime  = x1 - pad
-    local timeW    = fs * 0.6 * 9.5          -- "12:30-1:00"
-    -- Text wider than its column scrolls, like the app's marquees: a pause,
-    -- scroll to the end, a pause, back to the start. VCR OSD Mono glyphs
-    -- are ~0.6 em wide, so the width is known from the length.
-    local now = mp.get_time()
-    local speed = h * 0.08                   -- pixels per second
-    local scrolling = false
-    local function cell(x, y, width, col, str)
-        str = string.upper(str or "")
-        local over = F(#str * fs * 0.6 - width)
-        local shift = 0
-        if over > 0 then
-            scrolling = true
-            local run = over / speed
-            local t = (now - mini_t0) % (1.5 + run + 1.5 + 0.35)
-            if t < 1.5 then shift = 0
-            elseif t < 1.5 + run then shift = (t - 1.5) * speed
-            elseif t < 3 + run then shift = over
-            else shift = over * (1 - (t - 3 - run) / 0.35) end
-        end
-        text(4, x - shift, y, fs, col, str, { x, y - rh / 2, x + width, y + rh / 2 })
+    -- Backing (the guide's own background), then the header row.
+    rect(x0, y0, gridW, hh + rh * #rows + fh, BG, "08")
+    rect(x0, y0, chW, hh, ACC)
+    text(5, x0 + chW / 2, y0 + hh / 2, h * 0.032, BG, (os.date("%I:%M:%S"):gsub("^0", "")))
+    for k = 0, 2 do
+        local sx = x0 + chW + k * progW / 3
+        outline(sx, y0, progW / 3, hh, DIM, line)
+        text(5, sx + progW / 6, y0 + hh / 2, h * 0.032, TXT, ass_escape(slots[k + 1] or ""))
     end
 
     for i, r in ipairs(rows) do
         local ry = y0 + hh + (i - 1) * rh
-        local yc = ry + rh / 2
-        local fg, fg2, numc = TXT, DIM, (r.watching and ACC or TXT)
-        if r.sel then
-            rect(x0 + pad / 2, ry + 2, x1 - x0 - pad, rh - 4, ACC, "00")
-            fg, fg2, numc = BG, BG, BG
+        local lit = r.sel
+
+        -- Channel cell: number, name under it.
+        if lit then rect(x0, ry, chW, rh, ACC) else outline(x0, ry, chW, rh, DIM, line) end
+        local nfs, cfs = h * 0.035, h * 0.024
+        local top = ry + (rh - nfs - cfs * 1.1) / 2
+        text(8, x0 + chW / 2, top, nfs, lit and BG or (r.watching and ACC or TXT), ass_escape(r.num))
+        line_in(x0 + chW * 0.05, top + nfs, chW * 0.9, cfs, lit and BG or SEC, r.name, true, ry, ry + rh)
+
+        -- Program cells.
+        for _, p in ipairs(r.cells or {}) do
+            local px = x0 + chW + (p.l or 0) * progW
+            local pw = ((p.r or 0) - (p.l or 0)) * progW
+            if pw >= 2 then
+                if lit and p.airing then
+                    outline(px, ry, pw, rh, ACC, thick)
+                else
+                    outline(px, ry, pw, rh, DIM, line)
+                end
+                local m = h * 0.01
+                local tfs, sfs = h * 0.03, h * 0.022
+                line_in(px + m, ry + m, pw - 2 * m, tfs, TXT, p.title, false, ry, ry + rh)
+                line_in(px + m, ry + m + tfs * 1.15, pw - 2 * m, sfs, SEC, p.subtitle, false, ry, ry + rh)
+            end
         end
-        text(4, colNum, yc, fs, numc, r.num)
-        cell(colName, yc, colTitle - pad - colName, fg, r.name)
-        cell(colTitle, yc, colTime - timeW - pad - colTitle, fg2, r.title)
-        text(6, colTime, yc, fs, fg2, r.time or "")
     end
 
-    text(4, x0 + pad, y0 + hh + rh * #rows + fh / 2, fs * 0.8, DIM, d.hint or "")
+    text(4, x0, y0 + hh + rh * #rows + fh / 2, h * 0.0333, DIM, ass_escape(d.hint or ""))
 
     mini.data = table.concat(ev, "\n")
     mini:update()
 
-    -- Redraw ~20 times a second only while something is scrolling.
-    if scrolling and not mini_timer then
-        mini_timer = mp.add_periodic_timer(0.05, render_mini)
-    elseif not scrolling and mini_timer then
-        mini_timer:kill()
-        mini_timer = nil
-    end
+    -- Redraw ~20 times a second while something scrolls, else for the clock.
+    set_timer(scrolling and 0.05 or 0.5)
 end
 
 mp.register_script_message("tvguide-mini", function(json)
@@ -334,7 +366,7 @@ end)
 
 mp.register_script_message("tvguide-mini-hide", function()
     mini_data = nil
-    if mini_timer then mini_timer:kill(); mini_timer = nil end
+    set_timer(0)
     mini:remove()
 end)
 
