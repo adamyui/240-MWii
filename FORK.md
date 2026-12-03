@@ -401,7 +401,8 @@ By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
   with the ones either side. **Up /
   Down** go through every channel, **Select** changes to it, **Back**
   closes it. The video keeps playing underneath.
-- Titles too long for their space scroll in a loop (a pause, then round
+- Show titles stay still; episode titles (and channel names) too long for
+  their space scroll in a loop (a pause, then round
   with four spaces between the end and the start).
 
 ### Jellyfin sources

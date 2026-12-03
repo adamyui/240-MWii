@@ -89,7 +89,7 @@ local function render()
         local mx, my = math.floor(w * 0.10), math.floor(h * 0.09)
         local yc = my + math.floor(fs / 2)
         ev[#ev + 1] = string.format(
-            "{\\an6\\pos(%d,%d)\\fnVCR OSD Mono\\fs%d\\bord%d\\shad0\\1c%s\\3c%s}%s",
+            "{\\an6\\pos(%d,%d)\\q2\\fnVCR OSD Mono\\fs%d\\bord%d\\shad0\\1c%s\\3c%s}%s",
             w - mx, yc, fs, math.max(2, math.floor(fs * 0.06)), WHITE, BLACK, channel)
         if channel_name then
             local nfs = math.floor(h * 0.065)
@@ -99,7 +99,7 @@ local function render()
             local name = channel_name:upper()
             if #name > maxc then name = name:sub(1, maxc) end
             ev[#ev + 1] = string.format(
-                "{\\an4\\pos(%d,%d)\\fnVCR OSD Mono\\fs%d\\bord%d\\shad0\\1c%s\\3c%s}%s",
+                "{\\an4\\pos(%d,%d)\\q2\\fnVCR OSD Mono\\fs%d\\bord%d\\shad0\\1c%s\\3c%s}%s",
                 mx, yc, nfs, math.max(2, math.floor(nfs * 0.07)), WHITE, BLACK, ass_escape(name))
         end
     elseif busy then
@@ -209,8 +209,8 @@ mp.observe_property("osd-dimensions", "native", function() render() end)
 --   (l / r: where a program starts / ends across the 90 minutes, 0..1)
 -- Drawn like three rows of the guide's own grid: a clock cell and three
 -- half-hour columns on top, then a channel cell and program cells per row.
--- Text too long for its cell scrolls in a loop (four spaces, then the start
--- again), like the app's marquees.
+-- Show titles stay still (cut to fit); an episode title too long for its
+-- cell scrolls in a loop (four spaces, then the start again).
 
 local utils = require "mp.utils"
 local mini = mp.create_osd_overlay("ass-events")
@@ -284,17 +284,21 @@ render_mini = function()
             cl = string.format("\\clip(%d,%d,%d,%d)", F(clip[1]), F(clip[2]), F(clip[3]), F(clip[4]))
         end
         ev[#ev + 1] = string.format(
-            "{\\an%d\\pos(%d,%d)\\fnVCR OSD Mono\\fs%d\\bord0\\shad0\\1c%s%s}%s",
+            "{\\an%d\\pos(%d,%d)\\q2\\fnVCR OSD Mono\\fs%d\\bord0\\shad0\\1c%s%s}%s",
             an, F(x), F(y), F(size), col, cl, body)
     end
     -- One line in a box of `width` from x (top at y): still if it fits
     -- (left or centred), else looping. VCR OSD Mono glyphs are ~0.6 em.
-    local function line_in(x, y, width, size, col, str, centre, cy0, cy1)
+    local function line_in(x, y, width, size, col, str, centre, cy0, cy1, still)
         str = string.upper(str or "")
         if str == "" or width < 4 then return end
         local cw = size * 0.6
         local tw = #str * cw
         local clip = { x, cy0, x + width, cy1 }
+        if still and tw > width then                -- whole characters that fit
+            str = str:sub(1, math.max(1, F(width / cw)))
+            tw = width
+        end
         if tw <= width then
             if centre then x = x + (width - tw) / 2 end
             text(7, x, y, size, col, ass_escape(str), clip)
@@ -341,7 +345,7 @@ render_mini = function()
                 end
                 local m = h * 0.01
                 local tfs, sfs = h * 0.03, h * 0.022
-                line_in(px + m, ry + m, pw - 2 * m, tfs, TXT, p.title, false, ry, ry + rh)
+                line_in(px + m, ry + m, pw - 2 * m, tfs, TXT, p.title, false, ry, ry + rh, true)
                 line_in(px + m, ry + m + tfs * 1.15, pw - 2 * m, sfs, SEC, p.subtitle, false, ry, ry + rh)
             end
         end

@@ -544,7 +544,8 @@ FocusScope {
                                 Column {
                                     anchors.fill: parent
                                     anchors.margins: root.sh * 0.01
-                                    ScrollText {
+                                    Text {   // show title: still (episode titles scroll)
+                                        elide: Text.ElideRight
                                         width: parent.width
                                         text: modelData.title
                                         color: root.primaryColor

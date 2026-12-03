@@ -270,7 +270,8 @@ FocusScope {
                 font.capitalization: Font.AllUppercase
                 font.pixelSize: root.sh * 0.033
             }
-            ScrollText {
+            Text {   // show title: still (episode titles scroll)
+                elide: Text.ElideRight
                 width: parent.width
                 text: guideRoot.nowInfo.valid
                       ? (guideRoot.nowInfo.blank ? "STAND BY" : guideRoot.nowInfo.show) : ""
@@ -438,7 +439,8 @@ FocusScope {
                             Column {
                                 anchors.fill: parent
                                 anchors.margins: root.sh * 0.01
-                                ScrollText {
+                                Text {   // show title: still (episode titles scroll)
+                                    elide: Text.ElideRight
                                     width: parent.width
                                     // "<" marks a program that started before this window.
                                     text: (modelData.start < guideRoot.windowStart ? "< " : "") + modelData.title
