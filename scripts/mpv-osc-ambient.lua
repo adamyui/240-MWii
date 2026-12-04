@@ -36,6 +36,15 @@ local buttons = {}
 if mp.get_opt("hide-crop") ~= "1" then
     buttons[#buttons + 1] = { label = "CROP", action = function() mp.command("no-osd cycle-values panscan 0 1") end }
 end
+-- 240-MWii sleep timer: see the same block in mpv-osc.lua.
+local sleep_at = tonumber(mp.get_opt("sleep-at") or "0") or 0
+local function sleep_label()
+    local left = sleep_at - os.time()
+    if sleep_at <= 0 or left <= 0 then return "SLEEP" end
+    return "SLEEP " .. math.ceil(left / 60)
+end
+buttons[#buttons + 1] = { label = sleep_label, wide = true,
+                          action = function() mp.commandv("script-message", "sleep-cycle") end }
 buttons[#buttons + 1] = { label = "STOP", action = function() mp.command("quit") end }
 
 local function draw_menu()
@@ -60,10 +69,12 @@ local function draw_menu()
         local fill_a = sel and A_OPAQUE or A_TRANS
         local text_c = sel and C_BLACK  or C_WHITE
 
-        draw_rect(ass, bx, btn_y, btn_w, btn_h, fill_c, fill_a, border, C_WHITE)
-        draw_text(ass, bx + btn_w / 2, btn_y + btn_h / 2, 5,
-                  btn.label, fs, text_c, A_OPAQUE)
-        bx = bx + btn_w + btn_gap
+        local w     = btn.wide and math.floor(bar_w * 0.15625) or btn_w
+        local label = type(btn.label) == "function" and btn.label() or btn.label
+        draw_rect(ass, bx, btn_y, w, btn_h, fill_c, fill_a, border, C_WHITE)
+        draw_text(ass, bx + w / 2, btn_y + btn_h / 2, 5,
+                  label, fs, text_c, A_OPAQUE)
+        bx = bx + w + btn_gap
     end
 
     mp.set_osd_ass(ww, wh, ass.text)
@@ -94,7 +105,8 @@ local function update_nav(action)
         focus_btn = focus_btn < #buttons and focus_btn + 1 or 1
     elseif action == "enter" then
         buttons[focus_btn].action()
-        return
+        -- SLEEP stays on screen to show the new time; other buttons act and return.
+        if not buttons[focus_btn].wide then return end
     end
 
     draw_menu()
@@ -130,3 +142,8 @@ mp.add_forced_key_binding("DOWN", "open_menu_down", toggle_menu)
 
 mp.add_key_binding("ESC", "bg-esc", function() mp.command("quit") end)
 mp.add_key_binding("BS",  "bg-bs",  function() mp.command("quit") end)
+
+mp.register_script_message("sleep-at", function(at)
+    sleep_at = tonumber(at) or 0
+    if menu_visible then draw_menu() end
+end)

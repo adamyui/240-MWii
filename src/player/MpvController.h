@@ -51,6 +51,15 @@ public:
     Q_INVOKABLE void showOsdSkipPrompt();
     Q_INVOKABLE void clearOsdPrompt();
 
+    // 240-MWii sleep timer, driven by the OSC's SLEEP button (script-message
+    // "sleep-cycle"). Each press steps OFF -> 20 -> 40 -> 60 min -> OFF. The timer
+    // lives here, not in mpv, so it keeps counting across episodes, TV Guide
+    // airings and menus. When it runs out the app stops playback and quits with
+    // exit 0, which 240mp.service's ExecStopPost (240mp-stop) turns into a
+    // poweroff. 0 when off.
+    Q_INVOKABLE void cycleSleepTimer();
+    Q_INVOKABLE int  sleepMinutesLeft() const;
+
     // True only on devices whose smooth-playback decode path can't crop/zoom (the
     // Pi 3 DRM-overlay path). Settings uses this to show the "Smooth Playback"
     // toggle only where the smoothness-vs-crop trade-off actually exists.
@@ -99,6 +108,7 @@ private:
     enum class VideoProfile { Pi3, Pi4, PiFullKms, Generic };
 
     void sendCommand(const QJsonArray &args);
+    void onSleepTimeout();
     VideoProfile detectVideoProfile() const;
     // Appends the profile-specific --vo/--gpu-context/--hwdec flags (honouring the
     // app-level "mpv_video_args" override) to a forming mpv argument list.
@@ -127,6 +137,9 @@ private:
     QLocalSocket *m_ipc            = nullptr;
     QTimer       *m_connectTimer   = nullptr;
     QTimer       *m_watchdogTimer  = nullptr;
+    QTimer       *m_sleepTimer     = nullptr;
+    int           m_sleepStep      = 0;   // index into kSleepMinutes; 0 = off
+    qint64        m_sleepAtMs      = 0;   // epoch ms the timer runs out; 0 = off
     qint64        m_lastIpcEventMs = 0;
     bool          m_paused         = false;  // mirrors mpv's pause property (watchdog exemption)
     QString       m_appRoot;

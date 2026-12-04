@@ -64,6 +64,13 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   clicking an option steps through its values.
 - Mouse buttons remapped under *Settings > Remote Controls* still work as
   before and take priority over the pointer.
+- **Sleep timer.** Every video player (TV Guide, Jellyfin, Local Files, Plex,
+  YouTube, Ambient Mode) has a **SLEEP** button next to STOP in the
+  Up/Down menu. Each press steps OFF > 20 min > 40 min > 60 min > OFF, and
+  the button counts down the minutes left. The timer keeps running across
+  episodes, TV Guide airings and the menus. When it runs out the screen shows
+  GOOD NIGHT, playback stops and the Pi powers off (the same power-off as
+  *Quit*). Run outside the 240mp service (on a Mac, say), the app just quits.
 
 ## How it works
 

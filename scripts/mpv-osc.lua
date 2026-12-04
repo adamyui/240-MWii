@@ -124,6 +124,18 @@ local function has_subtitle_tracks()
     return false
 end
 
+-- 240-MWii sleep timer. The app owns the timer (MpvController): SLEEP sends
+-- "sleep-cycle" (OFF -> 20 -> 40 -> 60 min -> OFF) and the app answers with
+-- "sleep-at" (epoch seconds it runs out, 0 = off). A new mpv gets the same value
+-- as the sleep-at script-opt, so the countdown carries across episodes.
+local sleep_at = tonumber(mp.get_opt("sleep-at") or "0") or 0
+
+local function sleep_label()
+    local left = sleep_at - os.time()
+    if sleep_at <= 0 or left <= 0 then return "SLEEP" end
+    return "SLEEP " .. math.ceil(left / 60)
+end
+
 local function has_playlist()
     return (mp.get_property_number("playlist-count", 1) or 1) > 1
 end
@@ -237,6 +249,7 @@ local function draw_menu()
 
     local has_sub    = has_subtitle_tracks()
     local stop_w     = math.floor(bar_w * 0.090625)
+    local sleep_w    = math.floor(bar_w * 0.15625)
     local left_btns  = build_left_btns(has_sub, has_playlist(), bar_w)
 
     -- ── Track info (top-left) ─────────────────────────────────────
@@ -284,7 +297,8 @@ local function draw_menu()
 
     -- ── Row 3: Buttons ────────────────────────────────────────────
     -- Left group: [SKIP], AUDIO, [SUBTITLE], [CROP], [< >]
-    local stop_idx = #left_btns + 1
+    local sleep_idx = #left_btns + 1
+    local stop_idx  = #left_btns + 2
     local bx = lm
     for i, btn in ipairs(left_btns) do
         local sel    = (focus_row == 1 and focus_btn == i)
@@ -298,12 +312,18 @@ local function draw_menu()
         bx = bx + btn.width + btn_gap
     end
 
-    -- Right: STOP
-    local stop_x = rm - stop_w
+    -- Right: SLEEP, STOP
+    local stop_x  = rm - stop_w
+    local sleep_x = stop_x - btn_gap - sleep_w
     local sel    = (focus_row == 1 and focus_btn == stop_idx)
     local fill_c = sel and C_WHITE or C_BLACK
     local fill_a = sel and A_OPAQUE or A_TRANS
     local text_c = sel and C_BLACK  or C_WHITE
+    local sleep_sel = (focus_row == 1 and focus_btn == sleep_idx)
+    draw_rect(ass, sleep_x, btn_y, sleep_w, btn_h,
+              sleep_sel and C_WHITE or C_BLACK, sleep_sel and A_OPAQUE or A_TRANS, border, C_WHITE)
+    draw_text(ass, sleep_x + sleep_w / 2, btn_y + btn_h / 2, 5,
+              sleep_label(), fs, sleep_sel and C_BLACK or C_WHITE, A_OPAQUE)
 
     draw_rect(ass, stop_x, btn_y, stop_w, btn_h, fill_c, fill_a, border, C_WHITE)
     draw_text(ass, stop_x + stop_w / 2, btn_y + btn_h / 2, 5,
@@ -345,7 +365,7 @@ local function update_nav(action)
             local has_pl  = has_playlist()
             local ww, _   = mp.get_osd_size()
             local bar_w   = math.floor(ww * 0.88) - math.floor(ww * 0.12)
-            local total   = #build_left_btns(has_sub, has_pl, bar_w) + 1
+            local total   = #build_left_btns(has_sub, has_pl, bar_w) + 2
             focus_btn = focus_btn > 1 and focus_btn - 1 or total
         end
     elseif action == "right" then
@@ -356,7 +376,7 @@ local function update_nav(action)
             local has_pl  = has_playlist()
             local ww, _   = mp.get_osd_size()
             local bar_w   = math.floor(ww * 0.88) - math.floor(ww * 0.12)
-            local total   = #build_left_btns(has_sub, has_pl, bar_w) + 1
+            local total   = #build_left_btns(has_sub, has_pl, bar_w) + 2
             focus_btn = focus_btn < total and focus_btn + 1 or 1
         end
     elseif action == "enter" and focus_row == 1 then
@@ -365,10 +385,12 @@ local function update_nav(action)
         local ww, wh    = mp.get_osd_size()
         local bar_w     = math.floor(ww * 0.88) - math.floor(ww * 0.12)
         local btns      = build_left_btns(has_sub, has_pl, bar_w)
-        local total     = #btns + 1
+        local total     = #btns + 2
         local clamped   = math.min(focus_btn, total)
         if clamped <= #btns then
             btns[clamped].action()
+        elseif clamped == #btns + 1 then
+            mp.commandv("script-message", "sleep-cycle")
         else
             btn_actions[4]()
         end
@@ -438,6 +460,11 @@ mp.add_forced_key_binding("DOWN", "open_menu_down", toggle_menu)
 -- closes those forced bindings are removed and these become active again.
 mp.add_key_binding("ESC", "bg-esc", function() mp.command("quit") end)
 mp.add_key_binding("BS",  "bg-bs",  function() mp.command("quit") end)
+
+mp.register_script_message("sleep-at", function(at)
+    sleep_at = tonumber(at) or 0
+    if menu_visible then draw_menu() end
+end)
 
 mp.register_script_message("skip-overlay-state", function(state)
     skip_active = (state == "1")

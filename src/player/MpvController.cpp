@@ -16,6 +16,7 @@
 #include <QDateTime>
 #include <QRegularExpression>
 #include <QDebug>
+#include <iterator>
 
 MpvController::MpvController(const QString &appRoot, const QString &dataRoot,
                              AppCore *appCore, DisplayHandoff *handoff,
@@ -48,6 +49,10 @@ MpvController::MpvController(const QString &appRoot, const QString &dataRoot,
     m_hasMpvOscScript     = QFile::exists(m_appRoot + "/scripts/mpv-osc.lua");
     m_hasAmbientOscScript = QFile::exists(m_appRoot + "/scripts/mpv-osc-ambient.lua");
     m_hasMediaKeysScript  = QFile::exists(m_appRoot + "/scripts/mpv-media-keys.lua");
+
+    m_sleepTimer = new QTimer(this);
+    m_sleepTimer->setSingleShot(true);
+    connect(m_sleepTimer, &QTimer::timeout, this, &MpvController::onSleepTimeout);
 
     m_ipc = new QLocalSocket(this);
     connect(m_ipc, &QLocalSocket::connected, this, [this] {
@@ -258,6 +263,10 @@ void MpvController::loadAndPlay(const QString &url, float startSeconds,
     // --panscan would blank the video (Pi 3 overlay path, 1080p Playback ON).
     if (cropUnavailable())
         scriptOpts << QStringLiteral("hide-crop=1");
+    // Running sleep timer (epoch seconds it ends), so a fresh mpv — the next
+    // episode or TV Guide airing — shows the countdown on its SLEEP button.
+    if (m_sleepAtMs > 0)
+        scriptOpts << QString("sleep-at=%1").arg(m_sleepAtMs / 1000);
 
     // Hand the OSC a map of external sub-file URL -> friendly track name so it can show
     // the real subtitle name. mpv otherwise titles an external sub from its URL basename
@@ -550,6 +559,8 @@ void MpvController::onIpcReadyRead() {
                         emit subtitleCycleRequested();
                     else if (msg == "cycle-audio")
                         emit audioCycleRequested();
+                    else if (msg == "sleep-cycle")
+                        cycleSleepTimer();
                 }
             }
             continue;
@@ -783,3 +794,45 @@ bool MpvController::hasSmoothPlaybackTradeoff() const {
     return m_videoProfile == VideoProfile::Pi3;
 }
 
+
+// ── Sleep timer ─────────────────────────────────────────────────────────────
+
+static constexpr int kSleepMinutes[] = { 0, 20, 40, 60 };
+
+void MpvController::cycleSleepTimer() {
+    m_sleepStep = (m_sleepStep + 1) % int(std::size(kSleepMinutes));
+    const int minutes = kSleepMinutes[m_sleepStep];
+    if (minutes == 0) {
+        m_sleepTimer->stop();
+        m_sleepAtMs = 0;
+        qInfo("[MpvController] sleep timer off");
+    } else {
+        m_sleepTimer->start(minutes * 60 * 1000);
+        m_sleepAtMs = QDateTime::currentMSecsSinceEpoch() + qint64(minutes) * 60 * 1000;
+        qInfo("[MpvController] sleep timer: power off in %d min", minutes);
+    }
+    // Tell the running OSC so its SLEEP button shows the new countdown.
+    if (m_ipc && m_ipc->state() == QLocalSocket::ConnectedState)
+        sendCommand({"script-message", "sleep-at", QString::number(m_sleepAtMs / 1000)});
+}
+
+int MpvController::sleepMinutesLeft() const {
+    if (m_sleepAtMs <= 0) return 0;
+    const qint64 left = m_sleepAtMs - QDateTime::currentMSecsSinceEpoch();
+    return left <= 0 ? 0 : int((left + 59999) / 60000);
+}
+
+void MpvController::onSleepTimeout() {
+    qInfo("[MpvController] sleep timer ran out: stopping playback and powering off");
+    m_sleepStep = 0;
+    m_sleepAtMs = 0;
+    const bool playing = m_process && m_process->state() != QProcess::NotRunning;
+    if (playing && m_ipc && m_ipc->state() == QLocalSocket::ConnectedState)
+        sendCommand({"show-text", "GOOD NIGHT", 3000});
+    // Give "GOOD NIGHT" a moment on screen, stop mpv, then quit with exit 0:
+    // under 240mp.service, 240mp-stop powers the Pi off for that status.
+    QTimer::singleShot(playing ? 3000 : 0, this, [this]() {
+        stop();
+        QTimer::singleShot(1500, qApp, []() { QCoreApplication::exit(0); });
+    });
+}
