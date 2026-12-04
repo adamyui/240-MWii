@@ -363,12 +363,27 @@ By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
   half-hour mark, and bumpers fill the rest: a 22-minute episode gets 8
   minutes of bumpers, a 31-minute special runs to the hour, and a
   95-minute movie runs to the 2-hour mark.
-- **Mid-show break:** about half of that spare time airs as a commercial
-  break exactly halfway through the video, and the rest plays after it. The
-  break uses whole bumpers only, so none is cut off mid-show. For example, a
-  22-minute episode gets about 4 minutes of bumpers at 11:00 and about 4
-  minutes at the end. If even one bumper won't fit in half the spare time
-  (say, a 29½-minute episode), all of the spare time goes at the end.
+- **Mid-show breaks:** about half of that spare time airs as commercial
+  breaks inside the video, and the rest plays after it. The breaks use whole
+  bumpers only, so none is cut off mid-show. For example, a 22-minute
+  episode gets about 4 minutes of bumpers at 11:00 and about 4 minutes at
+  the end. If even one bumper won't fit in half the spare time (say, a
+  29½-minute episode), all of the spare time goes at the end.
+- **Real break points:** put an `ad_breaks.json` in the TV Guide folder
+  (next to the channel folders) to have breaks where the episode originally
+  cut to commercial. Bumpers are shared out evenly between that episode's
+  break points; episodes not in the file break halfway. The file looks like:
+
+  ```json
+  { "episodes": {
+      "Toonami/Dragon Ball Z/Season 1/Episode 1.mp4":
+        { "duration": 1434.2, "breaks": [727.1, 1132.0] } } }
+  ```
+
+  Paths are relative to the TV Guide folder, times are in seconds. An entry
+  whose `duration` no longer matches the file (it was replaced) is ignored.
+  Videos under 12 minutes air in shorts blocks and don't use break points.
+  Restart 240-MP after changing the file.
 - **Short videos** (under 12 minutes, like Classic Cartoons) are packed into
   **30-minute blocks**, and bumpers fill the end of each block.
 - **Around midnight** only videos that finish by midnight are picked.

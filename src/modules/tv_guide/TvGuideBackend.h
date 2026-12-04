@@ -27,8 +27,9 @@ class QUrl;
 // is stable across restarts and new every day):
 //   • a long video plays in full; its slot runs to the next half-hour mark
 //     (min 30 min) and the spare time is filled with random bumpers: about
-//     half as a break exactly in the middle of the video (whole bumpers
-//     only), the rest after it
+//     half in ad breaks inside the video (whole bumpers only), the rest
+//     after it. The breaks go at the video's break points from
+//     <TV Guide folder>/ad_breaks.json, or exactly halfway if it has none
 //   • short videos (< kShortMs) are packed into 30-minute blocks, the rest of
 //     the block filled with bumpers
 //   • near midnight only videos that fit before it are picked, so nothing is
@@ -108,6 +109,7 @@ private:
         QString episode;   // cleaned file name
         qint64  durMs = 0;
         bool    remote = false;   // a Jellyfin stream (path is its URL)
+        QVector<qint64> breaksMs; // ad break points from ad_breaks.json (sorted)
     };
     struct Channel {
         QString name;
@@ -133,6 +135,7 @@ private:
     void saveCache() const;
     void probeNext();
     void finishScan();
+    void loadAdBreaks();          // <TV Guide folder>/ad_breaks.json → Video::breaksMs
     // By value (implicitly shared): a later call may rehash m_days.
     QVector<Airing> daySchedule(int channel, qint64 atMs);
     QVector<Airing> buildDay(int channel, qint64 dayStart, qint64 dayEnd) const;

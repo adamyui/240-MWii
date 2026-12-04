@@ -252,6 +252,7 @@ void TvGuideBackend::finishScan() {
         const auto c = m_cache.constFind(v.path);
         if (c != m_cache.constEnd()) v.durMs = c->durMs;
     }
+    loadAdBreaks();
 
     // Jellyfin sources join their channel's programs (each item once).
     const JellyfinAuth auth = jellyfinAuth();
@@ -301,6 +302,51 @@ void TvGuideBackend::finishScan() {
             ? QStringLiteral("NO PLAYABLE VIDEOS FOUND IN\n") + m_root
             : QStringLiteral("NO PLAYABLE VIDEOS FOUND\n\nCHECK THE CHANNEL FOLDERS IN\n") + m_root
               + QStringLiteral("\nAND THAT JELLYFIN IS SIGNED IN"));
+}
+
+// Ad break points: <TV Guide folder>/ad_breaks.json, as
+//   { "episodes": { "<path under the TV Guide folder>":
+//                     { "duration": seconds, "breaks": [seconds, …] } } }
+// A file whose length no longer matches (replaced since the breaks were
+// found) is ignored, as are points within 10 s of either end.
+void TvGuideBackend::loadAdBreaks() {
+    QFile f(QDir(m_root).filePath(QStringLiteral("ad_breaks.json")));
+    if (!f.open(QIODevice::ReadOnly)) return;
+    QJsonParseError err;
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &err);
+    if (err.error != QJsonParseError::NoError) {
+        qWarning("[TvGuide] ad_breaks.json: %s (ads air halfway instead)",
+                 qPrintable(err.errorString()));
+        return;
+    }
+    const QJsonObject eps = doc.object().value(QStringLiteral("episodes")).toObject();
+    // Also match ignoring case (and \ for /), for files named on Windows.
+    QHash<QString, QJsonObject> loose;
+    for (auto it = eps.constBegin(); it != eps.constEnd(); ++it)
+        loose.insert(QString(it.key()).replace(QLatin1Char('\\'), QLatin1Char('/')).toLower(),
+                     it.value().toObject());
+
+    const QDir root(m_root);
+    int matched = 0, stale = 0;
+    for (Video &v : m_videos) {
+        v.breaksMs.clear();
+        if (v.remote || v.durMs <= 0) continue;
+        const QString rel = root.relativeFilePath(v.path);
+        QJsonObject e = eps.value(rel).toObject();
+        if (e.isEmpty()) e = loose.value(rel.toLower());
+        if (e.isEmpty()) continue;
+        const double listed = e.value(QStringLiteral("duration")).toDouble();
+        if (listed > 0 && qAbs(qint64(listed * 1000.0) - v.durMs) > 5000) { ++stale; continue; }
+        for (const QJsonValue &b : e.value(QStringLiteral("breaks")).toArray()) {
+            const qint64 ms = qint64(b.toDouble() * 1000.0);
+            if (ms > 10000 && ms < v.durMs - 10000) v.breaksMs << ms;
+        }
+        std::sort(v.breaksMs.begin(), v.breaksMs.end());
+        v.breaksMs.erase(std::unique(v.breaksMs.begin(), v.breaksMs.end()), v.breaksMs.end());
+        if (!v.breaksMs.isEmpty()) ++matched;
+    }
+    qInfo("[TvGuide] ad_breaks.json: break points for %d videos (%d skipped: length changed)",
+          matched, stale);
 }
 
 // ── Schedules ────────────────────────────────────────────────────────────────
@@ -434,38 +480,43 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
             t = blockEnd;
         } else {
             // Plays in full; bumpers up to the next half-hour mark. About half
-            // of that spare time is a break exactly in the middle of the
-            // video (whole bumpers only, so none is cut short there); the
-            // rest follows it. If not even one bumper fits in half the spare
-            // time, all of it goes at the end.
+            // of that spare time airs as ad breaks inside the video, at its
+            // break points from ad_breaks.json (or exactly halfway if it has
+            // none); the rest follows it. Bumpers are dealt to the breaks one
+            // at a time in turn, so the breaks come out about even, and only
+            // whole ones (none is cut short mid-show). A break point that gets
+            // no bumper doesn't stop the show; if none does, all of the spare
+            // time goes at the end.
             const qint64 slotEnd = t + slotsFor(dur) * kHalfHourMs;
-            const qint64 midTarget = (slotEnd - t - dur) / 2;
-            QVector<int> midBreak;
-            qint64 midLen = 0;
-            if (!fillPool.isEmpty()) {
-                for (int guard = 0; guard < 200; ++guard) {
+            QVector<qint64> points = m_videos[v].breaksMs;
+            if (points.isEmpty()) points << dur / 2;
+            QVector<QVector<int>> breaks(points.size());
+            qint64 budget = (slotEnd - t - dur) / 2;
+            for (bool more = !fillPool.isEmpty(); more; ) {
+                more = false;
+                for (int k = 0; k < points.size(); ++k) {
                     const qint64 bd = m_videos[peekBumper()].durMs;
-                    if (midLen + bd > midTarget) break;
-                    midBreak << takeBumper();
-                    midLen += bd;
+                    if (bd > budget) { more = false; break; }
+                    breaks[k] << takeBumper();
+                    budget -= bd;
+                    more = true;
                 }
             }
-            if (midBreak.isEmpty()) {
-                out.append(Airing{ t, t + dur, t + dur, v, g, false, false });
-                fill(t + dur, slotEnd, g, false);
-            } else {
-                const qint64 half = dur / 2;
-                out.append(Airing{ t, t + half, t + half, v, g, false, false });
-                qint64 cur = t + half;
-                for (int b : midBreak) {
+            qint64 cur = t, pos = 0;     // pos: how far into the video
+            for (int k = 0; k < points.size(); ++k) {
+                if (breaks[k].isEmpty()) continue;
+                const qint64 part = points[k] - pos;
+                out.append(Airing{ cur, cur + part, cur + part, v, g, false, false, pos });
+                cur += part;
+                pos = points[k];
+                for (int b : breaks[k]) {
                     const qint64 bd = m_videos[b].durMs;
                     out.append(Airing{ cur, cur + bd, cur + bd, b, g, true, false });
                     cur += bd;
                 }
-                const qint64 rest = dur - half;
-                out.append(Airing{ cur, cur + rest, cur + rest, v, g, false, false, half });
-                fill(cur + rest, slotEnd, g, false);
             }
+            out.append(Airing{ cur, cur + dur - pos, cur + dur - pos, v, g, false, false, pos });
+            fill(cur + dur - pos, slotEnd, g, false);
             t = slotEnd;
         }
     }
