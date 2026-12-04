@@ -38,23 +38,36 @@ def subpaths():
     return polys, vw, vh
 
 
-def logo_mask(width, polys, vw, vh):
+def logo_masks(width, polys, vw, vh):
+    """(logo, outline): the logo itself, and its outer edge filled in."""
     s = width * SS / vw
     w, h = round(vw * s), round(vh * s)
     mask = Image.new("L", (w, h), 0)
+    outline = None
     for poly in polys:                 # even-odd: each ring flips the inside
         ring = Image.new("L", (w, h), 0)
         ImageDraw.Draw(ring).polygon([(x * s, y * s) for x, y in poly], fill=255)
+        if outline is None:
+            outline = ring             # the first ring is the outer edge
         mask = ImageChops.logical_xor(mask.convert("1"), ring.convert("1")).convert("L")
-    return mask.resize((width, round(vh * width / vw)), Image.LANCZOS)
+    size = (width, round(vh * width / vw))
+    # Hard edges inside: a pixel is either logo or cut out (true black),
+    # never a dim in-between line.
+    logo = mask.resize(size, Image.BOX).point(lambda v: 255 if v >= 128 else 0)
+    return logo, outline.resize(size, Image.BOX).point(lambda v: 255 if v >= 128 else 0)
 
 
-def colored(mask, rgb, width):
+def colored(masks, rgb, width):
+    mask, outline = masks
     pad = round(width * GLOW * 3)
     m = Image.new("L", (mask.width + 2 * pad, mask.height + 2 * pad), 0)
     m.paste(mask, (pad, pad))
-    glow = m.filter(ImageFilter.GaussianBlur(width * GLOW)).point(lambda v: min(255, int(v * 1.1)))
-    alpha = ImageChops.lighter(m, glow.point(lambda v: v * 0.3))
+    o = Image.new("L", m.size, 0)
+    o.paste(outline, (pad, pad))
+    glow = o.filter(ImageFilter.GaussianBlur(width * GLOW)).point(lambda v: min(255, int(v * 1.1)))
+    # The glow only outside the logo's outer edge: the cut-outs stay black.
+    glow = ImageChops.subtract(glow.point(lambda v: v * 0.3), o)
+    alpha = ImageChops.lighter(m, glow)
     # Glow in the color; the logo itself a little brighter (toward white).
     core = tuple(min(255, c + (255 - c) * 12 // 100) for c in rgb)
     img = Image.new("RGBA", m.size, rgb + (0,))
@@ -69,7 +82,7 @@ def main():
             os.remove(os.path.join(HERE, f))
     polys, vw, vh = subpaths()
     for size, width in SIZES.items():
-        mask = logo_mask(width, polys, vw, vh)
+        mask = logo_masks(width, polys, vw, vh)
         for name, rgb in COLORS.items():
             colored(mask, rgb, width).save(os.path.join(HERE, f"logo-{name}-{size}.png"), optimize=True)
     print("wrote", ", ".join(f"logo-{c}-{s}.png" for s in SIZES for c in COLORS))
