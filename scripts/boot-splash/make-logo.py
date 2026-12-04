@@ -6,7 +6,7 @@ the screensaver's bouncing logo) in each blink color, with a soft glow.
 
 The PNGs are committed, so this is only needed to change the design.
 Two sizes per color: 'sd' for a 720-wide CRT and 'hd' for a 1920-wide
-screen, each 10% of the screen width (twice the screensaver's logo).
+screen, each 1/12 of the screen width (a bit under twice the screensaver's).
 """
 import os
 import re
@@ -21,9 +21,9 @@ COLORS = {                      # the order they blink in
     "green": (57, 255, 20),     # neon green
     "peach": (255, 160, 120),   # neon peach
 }
-SIZES = {"sd": 72, "hd": 192}   # logo width in pixels
+SIZES = {"sd": 60, "hd": 160}   # logo width in pixels
 SS = 8                          # supersampling for smooth edges
-GLOW = 0.06                     # glow radius, as a share of the logo width
+GLOW = 0.025                    # glow radius, as a share of the logo width
 
 
 def subpaths():
@@ -54,7 +54,7 @@ def colored(mask, rgb, width):
     m = Image.new("L", (mask.width + 2 * pad, mask.height + 2 * pad), 0)
     m.paste(mask, (pad, pad))
     glow = m.filter(ImageFilter.GaussianBlur(width * GLOW)).point(lambda v: min(255, int(v * 1.1)))
-    alpha = ImageChops.lighter(m, glow.point(lambda v: v * 0.55))
+    alpha = ImageChops.lighter(m, glow.point(lambda v: v * 0.3))
     # Glow in the color; the logo itself a little brighter (toward white).
     core = tuple(min(255, c + (255 - c) * 12 // 100) for c in rgb)
     img = Image.new("RGBA", m.size, rgb + (0,))

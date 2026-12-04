@@ -459,8 +459,8 @@ cp ~/240-MWii/scripts/oled-clock.py ~/oled/clock.py && sudo systemctl restart ol
 ## Boot splash
 
 Instead of scrolling boot text, the Pi shows 240-MP's tape logo (the
-screensaver's, at twice its size) in the middle of a black screen until
-240-MP starts. It blinks on and off in a steady rhythm, coming back in the
+screensaver's, a bit under twice its size) in the middle of a black screen until
+240-MP starts. It blinks (1 s on, 0.6 s off), coming back in the
 next color each time: white, neon blue, neon green, neon peach.
 
 ```

@@ -1,5 +1,5 @@
 # 240-MWii boot splash (Plymouth "script" theme).
-# 240-MP's tape logo (the screensaver's), twice the screensaver's size, in the
+# 240-MP's tape logo (the screensaver's), a bit under twice its size, in the
 # middle of a black screen. It blinks on and off in a steady rhythm and comes
 # back in the next color each time: white, neon blue, neon green, neon peach.
 # Images come from make-logo.py.
@@ -10,11 +10,11 @@ Window.SetBackgroundBottomColor(0, 0, 0);
 screen_w = Window.GetWidth();
 screen_h = Window.GetHeight();
 
-# The logo is 10% of the screen width (the screensaver's is 5%). Images are
-# drawn for a 720-wide CRT (logo 72 px) and a 1920-wide screen (192 px);
+# The logo is 1/12 of the screen width (the screensaver's is 1/20). Images
+# are drawn for a 720-wide CRT (logo 60 px) and a 1920-wide screen (160 px);
 # take the nearer one and scale it only if the screen is another width.
-if (screen_w <= 1000) { size = "sd"; drawn_w = 72; } else { size = "hd"; drawn_w = 192; }
-want_w = screen_w * 0.10;
+if (screen_w <= 1000) { size = "sd"; drawn_w = 60; } else { size = "hd"; drawn_w = 160; }
+want_w = screen_w / 12;
 
 fun load(color) {
     local.img = Image("logo-" + color + "-" + global.size + ".png");
@@ -36,8 +36,8 @@ sprite = Sprite(logo[0]);
 sprite.SetPosition(Math.Int((screen_w - logo[0].GetWidth()) / 2),
                    Math.Int((screen_h - logo[0].GetHeight()) / 2), 1);
 
-ON_FRAMES = 40;     # 0.8 s on  (Plymouth redraws 50 times a second)
-OFF_FRAMES = 20;    # 0.4 s off
+ON_FRAMES = 50;     # 1 s on  (Plymouth redraws 50 times a second)
+OFF_FRAMES = 30;    # 0.6 s off
 t = 0;
 
 fun refresh_callback() {
