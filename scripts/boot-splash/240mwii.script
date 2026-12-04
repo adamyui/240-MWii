@@ -1,49 +1,89 @@
 # 240-MWii boot splash (Plymouth "script" theme).
-# A grid of pixel-art Raspberry Pi logos on white, pulsing in brightness
-# in a slow diagonal wave.
+# The VCR display's VHS cassette as big pixel art in glowing blue neon:
+# the reels spin, and the tape winds from the left reel onto the right one
+# as the Pi boots. Images come from make-frames.py.
 
-Window.SetBackgroundTopColor(1.0, 1.0, 1.0);
-Window.SetBackgroundBottomColor(1.0, 1.0, 1.0);
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
 
 screen_w = Window.GetWidth();
 screen_h = Window.GetHeight();
 
-# Chunky pixels on a CRT (480 lines), bigger icons on an HD screen.
-if (screen_h >= 720) {
-    icon = Image("raspberry-4x.png");
-} else {
-    icon = Image("raspberry-2x.png");
-}
+# Drawn for a 480-line CRT; doubled on an HD screen.
+f = 1;
+if (screen_h >= 960) { f = 2; }
 
-# Square cells sized to the taller side, with a gap of half an icon.
-cell = Math.Int(icon.GetHeight() * 1.5);
-cols = Math.Int(screen_w / cell);
-rows = Math.Int(screen_h / cell);
-# Centre the grid (each icon centred in its cell).
-x0 = Math.Int((screen_w - cols * cell) / 2 + (cell - icon.GetWidth()) / 2);
-y0 = Math.Int((screen_h - rows * cell) / 2 + (cell - icon.GetHeight()) / 2);
-
-count = 0;
-for (r = 0; r < rows; r++) {
-    for (c = 0; c < cols; c++) {
-        berry[count] = Sprite(icon);
-        berry[count].SetPosition(x0 + c * cell, y0 + r * cell, 1);
-        phase[count] = (c + r) * 0.55;   # diagonal wave
-        berry[count].SetOpacity(0.2);
-        count++;
+fun load(name) {
+    local.img = Image(name);
+    if (global.f > 1) {
+        local.img = local.img.Scale(local.img.GetWidth() * global.f, local.img.GetHeight() * global.f);
     }
+    return local.img;
 }
 
-MIN_OPACITY = 0.2;     # dimmest point of the pulse (fades toward white)
-SPEED = 0.06;          # radians per frame (~2 s per pulse at 50 fps)
+cassette = load("cassette.png");
+TAPES = 11;      # tape wound on a reel, radius 6 .. 11 OLED pixels in half steps
+tape[0] = load("tape-00.png");  tape[1] = load("tape-01.png");
+tape[2] = load("tape-02.png");  tape[3] = load("tape-03.png");
+tape[4] = load("tape-04.png");  tape[5] = load("tape-05.png");
+tape[6] = load("tape-06.png");  tape[7] = load("tape-07.png");
+tape[8] = load("tape-08.png");  tape[9] = load("tape-09.png");
+tape[10] = load("tape-10.png");
+HUBS = 6;        # spoke angles across a third of a turn
+hub[0] = load("hub-0.png");  hub[1] = load("hub-1.png");  hub[2] = load("hub-2.png");
+hub[3] = load("hub-3.png");  hub[4] = load("hub-4.png");  hub[5] = load("hub-5.png");
+
+# Centred. Reel offsets from the cassette's corner (printed by make-frames.py).
+x0 = Math.Int((screen_w - cassette.GetWidth()) / 2);
+y0 = Math.Int((screen_h - cassette.GetHeight()) / 2);
+body = Sprite(cassette);
+body.SetPosition(x0, y0, 1);
+
+reel_x[0] = x0 + 30 * f;   reel_x[1] = x0 + 312 * f;
+reel_y = y0 + 90 * f;
+for (k = 0; k < 2; k++) {
+    reel_tape[k] = Sprite(tape[0]);
+    reel_tape[k].SetPosition(reel_x[k], reel_y, 2);
+    reel_hub[k] = Sprite(hub[0]);
+    reel_hub[k].SetPosition(reel_x[k], reel_y, 3);
+}
+
+# Which tape image holds `fraction` of the tape: area-based, like a real spool
+# (same as the VCR display).
+fun tape_index(fraction) {
+    local.r = Math.Sqrt(36 + (121 - 36) * Math.Clamp(fraction, 0, 1));
+    return Math.Clamp(Math.Int((local.r - 6) * 2 + 0.5), 0, global.TAPES - 1);
+}
+
+# Boot progress from systemd (0..1, estimated from the last boot's length).
+# Until it reports, or if it never does, time stands in: 40 s for the reel.
+target = 0;
+reported = 0;
+fun progress_callback(duration, progress) {
+    global.reported = 1;
+    if (progress > global.target) { global.target = progress; }
+}
+Plymouth.SetBootProgressFunction(progress_callback);
+
 t = 0;
+shown = 0;
+SPIN_FRAMES = 2;    # frames per spoke step (~1.4 turns a second at 50 fps)
 
 fun refresh_callback() {
     global.t++;
-    for (i = 0; i < global.count; i++) {
-        level = 0.5 + 0.5 * Math.Sin(global.t * global.SPEED - global.phase[i]);
-        global.berry[i].SetOpacity(global.MIN_OPACITY + (1 - global.MIN_OPACITY) * level);
+    if (!global.reported) { global.target = Math.Min(1, global.t / (50 * 40)); }
+    # Ease toward the target so the tape never jumps.
+    if (global.shown < global.target) {
+        global.shown = global.shown + Math.Max(0.0008, (global.target - global.shown) * 0.04);
     }
+    if (global.shown > global.target) { global.shown = global.target; }
+
+    global.reel_tape[0].SetImage(global.tape[tape_index(1 - global.shown)]);
+    global.reel_tape[1].SetImage(global.tape[tape_index(global.shown)]);
+
+    local.h = Math.Int(global.t / global.SPIN_FRAMES) % global.HUBS;
+    global.reel_hub[0].SetImage(global.hub[local.h]);
+    global.reel_hub[1].SetImage(global.hub[local.h]);
 }
 Plymouth.SetRefreshFunction(refresh_callback);
 

@@ -1,6 +1,7 @@
 #!/bin/bash
-# 240-MWii boot splash: replaces the scrolling boot text with a grid of
-# pulsing raspberries (Plymouth theme in scripts/boot-splash/).
+# 240-MWii boot splash: replaces the scrolling boot text with the VCR
+# display's VHS cassette in glowing blue neon, its reels spinning and the
+# tape winding across as the Pi boots (Plymouth theme in scripts/boot-splash/).
 #
 #   ./scripts/setup-boot-splash.sh          install / update
 #   ./scripts/setup-boot-splash.sh --undo   back to the normal boot text
@@ -54,8 +55,8 @@ sudo apt-get install -y plymouth plymouth-themes
 
 echo "== Installing the 240-MWii theme"
 sudo mkdir -p "$THEME_DIR"
-sudo cp "$SRC/$THEME.plymouth" "$SRC/$THEME.script" \
-        "$SRC/raspberry-2x.png" "$SRC/raspberry-4x.png" "$THEME_DIR/"
+sudo rm -f "$THEME_DIR"/*.png                  # images from an older version
+sudo cp "$SRC/$THEME.plymouth" "$SRC/$THEME.script" "$SRC"/*.png "$THEME_DIR/"
 
 echo "== Quiet boot ($CMDLINE)"
 [ -f "$CMDLINE.240mwii-backup" ] || sudo cp "$CMDLINE" "$CMDLINE.240mwii-backup"
