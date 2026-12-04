@@ -1,7 +1,7 @@
 #!/bin/bash
-# 240-MWii boot splash: replaces the scrolling boot text with the VCR
-# display's VHS cassette in glowing blue neon, its reels spinning and the
-# tape winding across as the Pi boots (Plymouth theme in scripts/boot-splash/).
+# 240-MWii boot splash: replaces the scrolling boot text with 240-MP's tape
+# logo on black, blinking in white, neon blue, neon green and neon peach
+# (Plymouth theme in scripts/boot-splash/).
 #
 #   ./scripts/setup-boot-splash.sh          install / update
 #   ./scripts/setup-boot-splash.sh --undo   back to the normal boot text

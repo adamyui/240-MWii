@@ -458,11 +458,10 @@ cp ~/240-MWii/scripts/oled-clock.py ~/oled/clock.py && sudo systemctl restart ol
 
 ## Boot splash
 
-Instead of scrolling boot text, the Pi shows the VCR display's VHS cassette
-as big pixel art in glowing blue neon on black. Its reels spin and the tape
-winds from the left reel onto the right one as the Pi boots, until 240-MP
-starts. (The tape follows systemd's boot progress, which is estimated from
-the previous boot, so the first boot after installing may run fast or slow.)
+Instead of scrolling boot text, the Pi shows 240-MP's tape logo (the
+screensaver's, at twice its size) in the middle of a black screen until
+240-MP starts. It blinks on and off in a steady rhythm, coming back in the
+next color each time: white, neon blue, neon green, neon peach.
 
 ```
 ./scripts/setup-boot-splash.sh
@@ -470,4 +469,4 @@ sudo reboot
 ```
 
 `./scripts/setup-boot-splash.sh --undo` brings the boot text back. The theme
-lives in `scripts/boot-splash/` (the images are drawn by `make-frames.py`).
+lives in `scripts/boot-splash/` (the images are drawn by `make-logo.py`).

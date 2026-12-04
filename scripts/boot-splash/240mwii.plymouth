@@ -1,6 +1,6 @@
 [Plymouth Theme]
 Name=240-MWii
-Description=Neon blue pixel-art VHS cassette, reels winding as the Pi boots
+Description=240-MP tape logo blinking in white, neon blue, green and peach
 ModuleName=script
 
 [script]

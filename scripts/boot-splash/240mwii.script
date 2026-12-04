@@ -1,7 +1,8 @@
 # 240-MWii boot splash (Plymouth "script" theme).
-# The VCR display's VHS cassette as big pixel art in glowing blue neon:
-# the reels spin, and the tape winds from the left reel onto the right one
-# as the Pi boots. Images come from make-frames.py.
+# 240-MP's tape logo (the screensaver's), twice the screensaver's size, in the
+# middle of a black screen. It blinks on and off in a steady rhythm and comes
+# back in the next color each time: white, neon blue, neon green, neon peach.
+# Images come from make-logo.py.
 
 Window.SetBackgroundTopColor(0, 0, 0);
 Window.SetBackgroundBottomColor(0, 0, 0);
@@ -9,81 +10,46 @@ Window.SetBackgroundBottomColor(0, 0, 0);
 screen_w = Window.GetWidth();
 screen_h = Window.GetHeight();
 
-# Drawn for a 480-line CRT; doubled on an HD screen.
-f = 1;
-if (screen_h >= 960) { f = 2; }
+# The logo is 10% of the screen width (the screensaver's is 5%). Images are
+# drawn for a 720-wide CRT (logo 72 px) and a 1920-wide screen (192 px);
+# take the nearer one and scale it only if the screen is another width.
+if (screen_w <= 1000) { size = "sd"; drawn_w = 72; } else { size = "hd"; drawn_w = 192; }
+want_w = screen_w * 0.10;
 
-fun load(name) {
-    local.img = Image(name);
-    if (global.f > 1) {
-        local.img = local.img.Scale(local.img.GetWidth() * global.f, local.img.GetHeight() * global.f);
+fun load(color) {
+    local.img = Image("logo-" + color + "-" + global.size + ".png");
+    local.k = global.want_w / global.drawn_w;
+    if (local.k < 0.95 || local.k > 1.05) {
+        local.img = local.img.Scale(Math.Int(local.img.GetWidth() * local.k),
+                                    Math.Int(local.img.GetHeight() * local.k));
     }
     return local.img;
 }
 
-cassette = load("cassette.png");
-TAPES = 11;      # tape wound on a reel, radius 6 .. 11 OLED pixels in half steps
-tape[0] = load("tape-00.png");  tape[1] = load("tape-01.png");
-tape[2] = load("tape-02.png");  tape[3] = load("tape-03.png");
-tape[4] = load("tape-04.png");  tape[5] = load("tape-05.png");
-tape[6] = load("tape-06.png");  tape[7] = load("tape-07.png");
-tape[8] = load("tape-08.png");  tape[9] = load("tape-09.png");
-tape[10] = load("tape-10.png");
-HUBS = 6;        # spoke angles across a third of a turn
-hub[0] = load("hub-0.png");  hub[1] = load("hub-1.png");  hub[2] = load("hub-2.png");
-hub[3] = load("hub-3.png");  hub[4] = load("hub-4.png");  hub[5] = load("hub-5.png");
+COLORS = 4;
+logo[0] = load("white");
+logo[1] = load("blue");
+logo[2] = load("green");
+logo[3] = load("peach");
 
-# Centred. Reel offsets from the cassette's corner (printed by make-frames.py).
-x0 = Math.Int((screen_w - cassette.GetWidth()) / 2);
-y0 = Math.Int((screen_h - cassette.GetHeight()) / 2);
-body = Sprite(cassette);
-body.SetPosition(x0, y0, 1);
+sprite = Sprite(logo[0]);
+sprite.SetPosition(Math.Int((screen_w - logo[0].GetWidth()) / 2),
+                   Math.Int((screen_h - logo[0].GetHeight()) / 2), 1);
 
-reel_x[0] = x0 + 30 * f;   reel_x[1] = x0 + 312 * f;
-reel_y = y0 + 90 * f;
-for (k = 0; k < 2; k++) {
-    reel_tape[k] = Sprite(tape[0]);
-    reel_tape[k].SetPosition(reel_x[k], reel_y, 2);
-    reel_hub[k] = Sprite(hub[0]);
-    reel_hub[k].SetPosition(reel_x[k], reel_y, 3);
-}
-
-# Which tape image holds `fraction` of the tape: area-based, like a real spool
-# (same as the VCR display).
-fun tape_index(fraction) {
-    local.r = Math.Sqrt(36 + (121 - 36) * Math.Clamp(fraction, 0, 1));
-    return Math.Clamp(Math.Int((local.r - 6) * 2 + 0.5), 0, global.TAPES - 1);
-}
-
-# Boot progress from systemd (0..1, estimated from the last boot's length).
-# Until it reports, or if it never does, time stands in: 40 s for the reel.
-target = 0;
-reported = 0;
-fun progress_callback(duration, progress) {
-    global.reported = 1;
-    if (progress > global.target) { global.target = progress; }
-}
-Plymouth.SetBootProgressFunction(progress_callback);
-
+ON_FRAMES = 40;     # 0.8 s on  (Plymouth redraws 50 times a second)
+OFF_FRAMES = 20;    # 0.4 s off
 t = 0;
-shown = 0;
-SPIN_FRAMES = 2;    # frames per spoke step (~1.4 turns a second at 50 fps)
 
 fun refresh_callback() {
-    global.t++;
-    if (!global.reported) { global.target = Math.Min(1, global.t / (50 * 40)); }
-    # Ease toward the target so the tape never jumps.
-    if (global.shown < global.target) {
-        global.shown = global.shown + Math.Max(0.0008, (global.target - global.shown) * 0.04);
+    local.beat = Math.Int(global.t / (global.ON_FRAMES + global.OFF_FRAMES));
+    local.phase = global.t - local.beat * (global.ON_FRAMES + global.OFF_FRAMES);
+    if (local.phase < global.ON_FRAMES) {
+        global.sprite.SetImage(global.logo[local.beat % global.COLORS]);
+        global.sprite.SetOpacity(1);
+    } else {
+        global.sprite.SetOpacity(0);
     }
-    if (global.shown > global.target) { global.shown = global.target; }
-
-    global.reel_tape[0].SetImage(global.tape[tape_index(1 - global.shown)]);
-    global.reel_tape[1].SetImage(global.tape[tape_index(global.shown)]);
-
-    local.h = Math.Int(global.t / global.SPIN_FRAMES) % global.HUBS;
-    global.reel_hub[0].SetImage(global.hub[local.h]);
-    global.reel_hub[1].SetImage(global.hub[local.h]);
+    global.t++;
 }
 Plymouth.SetRefreshFunction(refresh_callback);
 
