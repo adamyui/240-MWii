@@ -98,7 +98,10 @@ int main(int argc, char *argv[]) {
     QObject::connect(&termPoll, &QTimer::timeout, &app, [&app]() {
         if (g_termRequested) {
             qInfo("[main] Termination signal received — shutting down cleanly");
-            app.quit();
+            // 240-MWii: exit 143 (128 + SIGTERM), not 0. 240mp-stop powers the
+            // Pi off on exit 0 (Quit, sleep timer), so a plain quit here turned
+            // `systemctl stop 240mp` into a poweroff and a reboot into a halt.
+            app.exit(143);
         }
     });
     termPoll.start();

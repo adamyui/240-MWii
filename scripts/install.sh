@@ -229,18 +229,36 @@ UNIT
     # Exit 11 is "Apply & Restart" from the in-app updater (views/Update.qml):
     # do nothing here — it's a failure status, so Restart=on-failure relaunches
     # through the launcher, which applies the staged update before exec.
+    # Same content as scripts/240mp-stop (install-from-source.sh refreshes it
+    # from there); keep the two in step.
     sudo tee /usr/local/bin/240mp-stop > /dev/null << 'STOP_HELPER'
 #!/usr/bin/env bash
-# Called by 240mp.service ExecStopPost. systemd sets $EXIT_STATUS to the app's exit code.
-if [ "${EXIT_STATUS:-}" = "10" ]; then
-    systemctl start 240mp-terminal.service
-elif [ "${EXIT_STATUS:-}" = "11" ]; then
-    :   # in-app update restart — Restart=on-failure brings the app back up
-elif [ "${EXIT_STATUS:-}" = "12" ]; then
-    systemctl reboot
-else
-    systemctl poweroff
+# Called by 240mp.service ExecStopPost. systemd sets $EXIT_STATUS to the app's
+# exit code (or a signal name such as SEGV if it crashed).
+#   0     Quit from the app, or the sleep timer ran out  -> power off
+#   10    "Exit to Terminal"                             -> login shell on tty1
+#   11    in-app update restart                          -> nothing (Restart= relaunches)
+#   12    "Reboot" from the Quit dialog                  -> reboot
+#   143   stopped by a signal (systemctl stop, pkill)    -> nothing, the Pi stays on
+#   other a crash                                        -> power off, as before
+# Installed to /usr/local/bin/240mp-stop by install.sh and install-from-source.sh.
+
+# The Pi is already rebooting or shutting down (systemd stops the app first):
+# leave it alone. Starting poweroff here turned every reboot into a halt.
+case "$(systemctl is-system-running 2>/dev/null)" in
+    stopping) exit 0 ;;
+esac
+if systemctl list-jobs --no-legend 2>/dev/null | grep -qE '(reboot|poweroff|halt|kexec)\.target'; then
+    exit 0
 fi
+
+case "${EXIT_STATUS:-}" in
+    10)  systemctl start 240mp-terminal.service ;;
+    11)  : ;;
+    12)  systemctl reboot ;;
+    143|TERM|INT|HUP) : ;;
+    *)   systemctl poweroff ;;
+esac
 STOP_HELPER
     sudo chmod +x /usr/local/bin/240mp-stop
 

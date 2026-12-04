@@ -76,6 +76,12 @@ echo "Installing to $INSTALL_DIR..."
 sudo cmake --install build --prefix "$INSTALL_DIR"
 sudo chown -R "$(id -un):" "$INSTALL_DIR"
 
+# Refresh the service's after-exit helper (it decides power off / reboot /
+# nothing when the app stops). install.sh wrote the first copy.
+if [ -f /usr/local/bin/240mp-stop ]; then
+    sudo install -m 755 scripts/240mp-stop /usr/local/bin/240mp-stop
+fi
+
 if [ "$SERVICE_WAS_ACTIVE" = 1 ]; then
     restore_240mp_poweroff_hook
     echo "Starting the 240mp service..."
