@@ -474,6 +474,14 @@ run together. Over SSH:
 240mp-display status   # which one is set
 ```
 
+**Auto mode (pick HDMI only for screens it knows).**
+- Boot one screen on HDMI with `240mp-display hdmi`, then run `240mp-display remember` while it's connected. That reads the screen's name and switches to auto mode, and no reboot is needed.
+- Repeat for each HDMI screen.
+- From then on, the Pi boots to HDMI when one of those screens is plugged in and turned on. Otherwise it boots to the CRT.
+- It uses the firmware's `[EDID=...]` filter in config.txt.
+- `240mp-display list` shows the remembered screens. `240mp-display forget NAME` (or `forget all`) removes them. `240mp-display auto` turns auto mode back on after a `crt` / `hdmi` switch.
+- A screen it has never seen isn't detected. Some cheap VGA adapters don't pass the screen's name through, and `remember` says so when that happens. Use `hdmi` / `crt` for those.
+
 - Plug HDMI screens into **HDMI0**, the micro-HDMI port next to the USB-C power socket.
 - HDMI mode forces the port on (`hdmi_force_hotplug=1`), so adapters that don't announce the screen still work.
 - Add `--no-reboot` to switch on the next boot instead.

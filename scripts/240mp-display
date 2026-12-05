@@ -1,41 +1,114 @@
 #!/usr/bin/env bash
-# Switch the Pi between the CRT (composite) and an HDMI screen, then reboot.
+# Switch the Pi between the CRT (composite) and an HDMI screen.
 #
-#   240mp-display crt          composite out (enable_tvout=1)
-#   240mp-display hdmi         HDMI out, forced on even if the screen or a
-#                              VGA adapter doesn't announce itself
-#   240mp-display status       show which one is set
-#   add --no-reboot to switch without rebooting (takes effect on next boot)
+#   240mp-display crt          composite only (enable_tvout=1), then reboot
+#   240mp-display hdmi         HDMI only, forced on even if the screen or a
+#                              VGA adapter doesn't announce itself, then reboot
+#   240mp-display remember     run while on HDMI: remember the connected screen
+#                              and switch to auto mode (no reboot needed)
+#   240mp-display auto         HDMI when a remembered screen is plugged in at
+#                              boot, otherwise the CRT, then reboot
+#   240mp-display forget NAME|all
+#   240mp-display list         remembered screens
+#   240mp-display status       which mode is set
+#   add --no-reboot to crt/hdmi/auto to switch on the next boot instead
 #
-# Why: on a Pi 4 with fkms, enable_tvout=1 keeps the Pi on composite even
-# with HDMI plugged in, and the output is only picked at boot.
+# Why: on a Pi 4 with fkms, enable_tvout=1 keeps the Pi on composite even with
+# HDMI plugged in, and the output is only picked at boot. Auto mode uses the
+# firmware's [EDID=...] config.txt filter: composite by default, and
+# enable_tvout=0 when a screen with a remembered EDID name is connected.
 #
 # How: any active enable_tvout= / hdmi_force_hotplug= / hdmi_ignore_hotplug=
 # lines are commented out (prefixed "#240mp-display# "), and the chosen
 # setting goes in a marked block at the end of config.txt. The first run
-# saves config.txt.before-240mp-display next to it.
+# saves config.txt.before-240mp-display next to it. Remembered screen names
+# are kept in /etc/240mp-display.screens, one per line.
 # Installed to /usr/local/bin/240mp-display by install-from-source.sh.
 set -euo pipefail
 
 CONFIG="${CONFIG:-/boot/firmware/config.txt}"
 [ -f "$CONFIG" ] || CONFIG=/boot/config.txt
+SCREENS="${SCREENS:-/etc/240mp-display.screens}"
+DRM="${DRM:-/sys/class/drm}"
 BEGIN="# >>> 240mp-display >>>"
 END="# <<< 240mp-display <<<"
 SUDO=""
 [ "$(id -u)" -eq 0 ] || SUDO="sudo"
 
 usage() {
-    echo "Usage: 240mp-display crt|hdmi|status [--no-reboot]"
+    echo "Usage: 240mp-display crt|hdmi|auto|remember|list|status [--no-reboot]"
+    echo "       240mp-display forget NAME|all"
     exit 1
 }
 
+screens() { [ -f "$SCREENS" ] && grep -v '^[[:space:]]*$' "$SCREENS" || true; }
+
 current_mode() {
     if grep -qxF "$BEGIN" "$CONFIG"; then
-        sed -n "/^$BEGIN\$/,/^$END\$/p" "$CONFIG" | grep -qx "enable_tvout=1" && echo crt || echo hdmi
+        local block
+        block=$(sed -n "/^$BEGIN\$/,/^$END\$/p" "$CONFIG")
+        if grep -q '^\[EDID=' <<<"$block"; then echo auto
+        elif grep -qx "enable_tvout=1" <<<"$block"; then echo crt
+        else echo hdmi; fi
     elif grep -qE '^[[:space:]]*enable_tvout=1' "$CONFIG"; then
         echo crt
     else
         echo hdmi
+    fi
+}
+
+# Write BLOCK into config.txt's marked block.
+write_block() {
+    [ -f "$CONFIG.before-240mp-display" ] || $SUDO cp "$CONFIG" "$CONFIG.before-240mp-display"
+    local tmp
+    tmp=$(mktemp)
+    # Drop the old block, comment out conflicting lines, append the new block.
+    sed -e "/^$BEGIN\$/,/^$END\$/d" \
+        -e 's/^\([[:space:]]*\)\(enable_tvout=\|hdmi_force_hotplug=\|hdmi_ignore_hotplug=\)/#240mp-display# \1\2/' \
+        "$CONFIG" > "$tmp"
+    printf '%s\n%s\n%s\n' "$BEGIN" "$BLOCK" "$END" >> "$tmp"
+    $SUDO cp "$tmp" "$CONFIG"
+    rm -f "$tmp"
+}
+
+auto_block() {
+    BLOCK=$'# Auto: the CRT unless a remembered HDMI screen is connected at boot.\n[all]\nenable_tvout=1'
+    local name
+    while IFS= read -r name; do
+        BLOCK+=$'\n'"[EDID=$name]"$'\nenable_tvout=0'
+    done < <(screens)
+    BLOCK+=$'\n[all]'
+}
+
+# Print the EDID name the firmware matches ([EDID=...], the old
+# `tvservice -n` device_name): 3-letter maker ID, "-", the monitor name.
+edid_name() {
+    python3 - "$1" <<'PY'
+import sys
+d = open(sys.argv[1], "rb").read()
+if len(d) < 128 or d[:8] != b"\x00\xff\xff\xff\xff\xff\xff\x00":
+    sys.exit(1)
+v = (d[8] << 8) | d[9]
+maker = "".join(chr(((v >> s) & 31) + 64) for s in (10, 5, 0))
+name = ""
+for off in (54, 72, 90, 108):
+    blk = d[off:off + 18]
+    if blk[0:3] == b"\x00\x00\x00" and blk[3] == 0xFC:
+        name = blk[5:18].split(b"\x0a")[0].decode("ascii", "replace").rstrip()
+        break
+if not name:
+    sys.exit(2)
+print(f"{maker}-{name}")
+PY
+}
+
+maybe_reboot() {
+    if [ "$REBOOT" = 1 ]; then
+        echo "Rebooting in 3 seconds (Ctrl+C to cancel; the change applies on the next boot)..."
+        sleep 3
+        $SUDO systemctl reboot
+    else
+        echo "Reboot to switch."
     fi
 }
 
@@ -46,31 +119,76 @@ REBOOT=1
 case "$MODE" in
     status)
         echo "Display: $(current_mode)   ($CONFIG)"
-        exit 0 ;;
-    crt)  BLOCK=$'[all]\nenable_tvout=1' ;;
-    hdmi) BLOCK=$'[all]\nhdmi_force_hotplug=1' ;;
-    *)    usage ;;
+        if [ -n "$(screens)" ]; then
+            echo "Remembered screens:"; screens | sed 's/^/  /'
+        fi
+        ;;
+    list)
+        if [ -n "$(screens)" ]; then screens; else echo "No screens remembered yet."; fi
+        ;;
+    crt|hdmi)
+        if [ "$MODE" = crt ]; then BLOCK=$'[all]\nenable_tvout=1'
+        else BLOCK=$'[all]\nhdmi_force_hotplug=1'; fi
+        write_block
+        echo "Display set to $MODE in $CONFIG."
+        [ "$MODE" = hdmi ] && echo "Use HDMI0, the micro-HDMI port next to the USB-C power socket."
+        maybe_reboot
+        ;;
+    auto)
+        if [ -z "$(screens)" ]; then
+            echo "No screens remembered yet. Switch to HDMI (240mp-display hdmi), then run"
+            echo "240mp-display remember with each screen connected."
+            exit 1
+        fi
+        auto_block; write_block
+        echo "Display set to auto: HDMI for a remembered screen, otherwise the CRT."
+        maybe_reboot
+        ;;
+    remember)
+        found=""
+        for e in "$DRM"/card*-HDMI-A-*/edid; do
+            [ -s "$e" ] || continue
+            if n=$(edid_name "$e"); then found="$n"; break; fi
+        done
+        if [ -z "$found" ]; then
+            echo "Couldn't read a screen name from HDMI."
+            echo "Make sure the Pi booted on HDMI (240mp-display hdmi) with the screen on and"
+            echo "plugged into HDMI0. Some VGA adapters don't pass the screen's name through;"
+            echo "for those, use 240mp-display hdmi / crt instead."
+            exit 1
+        fi
+        if screens | grep -qxF "$found"; then
+            echo "Already remembered: $found"
+        else
+            echo "$found" | $SUDO tee -a "$SCREENS" > /dev/null
+            echo "Remembered: $found"
+        fi
+        auto_block; write_block
+        echo "Display set to auto: this screen gets HDMI at boot; with none of the"
+        echo "remembered screens plugged in, the Pi uses the CRT."
+        ;;
+    forget)
+        what="${2:-}"
+        [ -n "$what" ] || usage
+        if [ "$what" = all ]; then
+            $SUDO rm -f "$SCREENS"
+            echo "Forgot all screens."
+        elif screens | grep -qxF "$what"; then
+            tmp=$(mktemp); screens | grep -vxF "$what" > "$tmp" || true
+            $SUDO cp "$tmp" "$SCREENS"; rm -f "$tmp"
+            echo "Forgot: $what"
+        else
+            echo "Not remembered: $what (see 240mp-display list)"; exit 1
+        fi
+        if [ "$(current_mode)" = auto ]; then
+            if [ -n "$(screens)" ]; then
+                auto_block; write_block
+            else
+                BLOCK=$'[all]\nenable_tvout=1'; write_block
+                echo "No screens left, so the display is set to crt."
+            fi
+            echo "Applies on the next boot."
+        fi
+        ;;
+    *) usage ;;
 esac
-
-[ -f "$CONFIG.before-240mp-display" ] || $SUDO cp "$CONFIG" "$CONFIG.before-240mp-display"
-
-TMP=$(mktemp)
-# Drop the old block, comment out conflicting lines, append the new block.
-sed -e "/^$BEGIN\$/,/^$END\$/d" \
-    -e 's/^\([[:space:]]*\)\(enable_tvout=\|hdmi_force_hotplug=\|hdmi_ignore_hotplug=\)/#240mp-display# \1\2/' \
-    "$CONFIG" > "$TMP"
-printf '%s\n%s\n%s\n' "$BEGIN" "$BLOCK" "$END" >> "$TMP"
-$SUDO cp "$TMP" "$CONFIG"
-rm -f "$TMP"
-
-echo "Display set to $MODE in $CONFIG."
-if [ "$MODE" = hdmi ]; then
-    echo "Use HDMI0, the micro-HDMI port next to the USB-C power socket."
-fi
-if [ "$REBOOT" = 1 ]; then
-    echo "Rebooting in 3 seconds (Ctrl+C to cancel; the change applies on the next boot)..."
-    sleep 3
-    $SUDO systemctl reboot
-else
-    echo "Reboot to switch."
-fi
