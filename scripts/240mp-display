@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Switch the Pi between the CRT (composite) and an HDMI screen, then reboot.
+#
+#   240mp-display crt          composite out (enable_tvout=1)
+#   240mp-display hdmi         HDMI out, forced on even if the screen or a
+#                              VGA adapter doesn't announce itself
+#   240mp-display status       show which one is set
+#   add --no-reboot to switch without rebooting (takes effect on next boot)
+#
+# Why: on a Pi 4 with fkms, enable_tvout=1 keeps the Pi on composite even
+# with HDMI plugged in, and the output is only picked at boot.
+#
+# How: any active enable_tvout= / hdmi_force_hotplug= / hdmi_ignore_hotplug=
+# lines are commented out (prefixed "#240mp-display# "), and the chosen
+# setting goes in a marked block at the end of config.txt. The first run
+# saves config.txt.before-240mp-display next to it.
+# Installed to /usr/local/bin/240mp-display by install-from-source.sh.
+set -euo pipefail
+
+CONFIG="${CONFIG:-/boot/firmware/config.txt}"
+[ -f "$CONFIG" ] || CONFIG=/boot/config.txt
+BEGIN="# >>> 240mp-display >>>"
+END="# <<< 240mp-display <<<"
+SUDO=""
+[ "$(id -u)" -eq 0 ] || SUDO="sudo"
+
+usage() {
+    echo "Usage: 240mp-display crt|hdmi|status [--no-reboot]"
+    exit 1
+}
+
+current_mode() {
+    if grep -qxF "$BEGIN" "$CONFIG"; then
+        sed -n "/^$BEGIN\$/,/^$END\$/p" "$CONFIG" | grep -qx "enable_tvout=1" && echo crt || echo hdmi
+    elif grep -qE '^[[:space:]]*enable_tvout=1' "$CONFIG"; then
+        echo crt
+    else
+        echo hdmi
+    fi
+}
+
+MODE="${1:-}"
+REBOOT=1
+[ "${2:-}" = "--no-reboot" ] && REBOOT=0
+
+case "$MODE" in
+    status)
+        echo "Display: $(current_mode)   ($CONFIG)"
+        exit 0 ;;
+    crt)  BLOCK=$'[all]\nenable_tvout=1' ;;
+    hdmi) BLOCK=$'[all]\nhdmi_force_hotplug=1' ;;
+    *)    usage ;;
+esac
+
+[ -f "$CONFIG.before-240mp-display" ] || $SUDO cp "$CONFIG" "$CONFIG.before-240mp-display"
+
+TMP=$(mktemp)
+# Drop the old block, comment out conflicting lines, append the new block.
+sed -e "/^$BEGIN\$/,/^$END\$/d" \
+    -e 's/^\([[:space:]]*\)\(enable_tvout=\|hdmi_force_hotplug=\|hdmi_ignore_hotplug=\)/#240mp-display# \1\2/' \
+    "$CONFIG" > "$TMP"
+printf '%s\n%s\n%s\n' "$BEGIN" "$BLOCK" "$END" >> "$TMP"
+$SUDO cp "$TMP" "$CONFIG"
+rm -f "$TMP"
+
+echo "Display set to $MODE in $CONFIG."
+if [ "$MODE" = hdmi ]; then
+    echo "Use HDMI0, the micro-HDMI port next to the USB-C power socket."
+fi
+if [ "$REBOOT" = 1 ]; then
+    echo "Rebooting in 3 seconds (Ctrl+C to cancel; the change applies on the next boot)..."
+    sleep 3
+    $SUDO systemctl reboot
+else
+    echo "Reboot to switch."
+fi

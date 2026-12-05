@@ -82,6 +82,9 @@ if [ -f /usr/local/bin/240mp-stop ]; then
     sudo install -m 755 scripts/240mp-stop /usr/local/bin/240mp-stop
 fi
 
+# CRT / HDMI switch: `240mp-display crt|hdmi|status` (see the script).
+sudo install -m 755 scripts/240mp-display /usr/local/bin/240mp-display
+
 if [ "$SERVICE_WAS_ACTIVE" = 1 ]; then
     restore_240mp_poweroff_hook
     echo "Starting the 240mp service..."

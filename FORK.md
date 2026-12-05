@@ -463,6 +463,23 @@ Updating the clock after a `git pull`:
 cp ~/240-MWii/scripts/oled-clock.py ~/oled/clock.py && sudo systemctl restart oled-clock
 ```
 
+## Switching between the CRT and an HDMI screen
+
+The Pi picks its output once, at boot, and on a Pi 4 composite and HDMI can't
+run together. Over SSH:
+
+```
+240mp-display hdmi     # HDMI (also VGA adapters), then reboots
+240mp-display crt      # back to composite, then reboots
+240mp-display status   # which one is set
+```
+
+- Plug HDMI screens into **HDMI0**, the micro-HDMI port next to the USB-C power socket.
+- HDMI mode forces the port on (`hdmi_force_hotplug=1`), so adapters that don't announce the screen still work.
+- Add `--no-reboot` to switch on the next boot instead.
+- The script keeps its setting in a marked block at the end of `/boot/firmware/config.txt`. It comments out older `enable_tvout` / `hdmi_*_hotplug` lines. The first run saves `config.txt.before-240mp-display`.
+- `install-from-source.sh` installs it to `/usr/local/bin`.
+
 ## Boot splash
 
 Instead of scrolling boot text, the Pi shows 240-MP's tape logo (the
