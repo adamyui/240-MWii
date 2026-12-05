@@ -474,6 +474,8 @@ run together. Over SSH:
 240mp-display status   # which one is set
 ```
 
+**Pixel shape on HDMI.** A `monitorpixelaspect` line in your mpv config, which corrects video for the CRT, only applies on composite. When the Pi is on HDMI, 240-MP tells mpv the pixels are square, so the same config works on both.
+
 **Knob shortcut: hold the knob button for 8 seconds.** The Pi reboots on the other display (CRT to HDMI, or HDMI to CRT). It works with no picture, so it gets you back when the Pi has booted to a screen you can't see; wait for it to finish booting first. It runs `240mp-display toggle`, which you can also run yourself. After a toggle, `240mp-display auto` turns auto mode back on.
 
 **Auto mode (pick HDMI only for screens it knows).**

@@ -345,6 +345,26 @@ void MpvController::loadAndPlay(const QString &url, float startSeconds,
     if (!outputLevels.isEmpty())
         args << QStringLiteral("--video-output-levels=%1").arg(outputLevels);
 
+    // 240-MWii: a monitorpixelaspect in the user's mpv.conf is a correction for
+    // the composite CRT (non-square pixels). When the Pi is on HDMI instead
+    // (240mp-display hdmi / auto / knob toggle), pixels are square and that
+    // correction squashes the picture, so override it. With fkms only the
+    // active output is listed as connected.
+#ifdef Q_OS_LINUX
+    if (DisplayHandoff::isHeadless()) {
+        bool composite = false, hdmi = false;
+        const QDir drm(QStringLiteral("/sys/class/drm"));
+        for (const QString &c : drm.entryList({QStringLiteral("card*-*")}, QDir::Dirs | QDir::System)) {
+            QFile st(drm.filePath(c + QStringLiteral("/status")));
+            if (!st.open(QFile::ReadOnly) || st.readAll().trimmed() != "connected") continue;
+            if (c.contains(QLatin1String("Composite"))) composite = true;
+            else if (c.contains(QLatin1String("HDMI"))) hdmi = true;
+        }
+        if (hdmi && !composite)
+            args << QStringLiteral("--monitorpixelaspect=1");
+    }
+#endif
+
     m_process = new QProcess(this);
     m_process->setProcessChannelMode(QProcess::MergedChannels);
     connect(m_process,
