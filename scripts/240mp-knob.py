@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Rotary knob -> keyboard keys for 240-MP.
 Turn = Up/Down, short press = Enter (select), long press = Esc (back).
-Keep holding for 6 seconds = shut the Pi down."""
+Keep holding for 8 seconds = reboot on the other display (CRT <-> HDMI),
+via `240mp-display toggle`. Works with no picture, so it gets you back when
+the Pi has booted to a screen you can't see."""
+import os
 import subprocess
 import threading
 from signal import pause
@@ -13,7 +16,7 @@ PIN_A, PIN_B = 17, 27
 PIN_SW = 22
 CW_KEY, CCW_KEY = e.KEY_DOWN, e.KEY_UP
 HOLD_SECONDS = 0.8         # hold this long for "Back"
-SHUTDOWN_SECONDS = 6.0     # keep holding this long to power off
+TOGGLE_SECONDS = 8.0       # keep holding this long to switch CRT <-> HDMI
 
 # Advertise a full set of keys so the system treats this as a real keyboard
 ui = UInput({e.EV_KEY: list(range(1, 128))}, name="240mp-knob")
@@ -30,25 +33,28 @@ knob.when_rotated_counter_clockwise = lambda: tap(CCW_KEY)
 
 button = Button(PIN_SW, hold_time=HOLD_SECONDS, bounce_time=0.05)
 held = False
-shutdown_timer = None
+toggle_timer = None
 
 
-def shut_down():
-    # systemd stops 240-MP and everything else cleanly first.
-    print("240mp-knob: button held, shutting down", flush=True)
-    for cmd in (["systemctl", "poweroff"], ["sudo", "-n", "systemctl", "poweroff"]):
-        try:
-            if subprocess.run(cmd).returncode == 0:
-                return
-        except OSError:
-            pass
+def toggle_display():
+    # 240mp-display edits /boot/firmware/config.txt and reboots, so it needs root.
+    print("240mp-knob: button held 8 s, switching display", flush=True)
+    cmd = ["/usr/local/bin/240mp-display", "toggle"]
+    if os.geteuid() != 0:
+        cmd = ["sudo", "-n"] + cmd
+    try:
+        rc = subprocess.run(cmd).returncode
+        if rc != 0:
+            print("240mp-knob: 240mp-display failed (exit %d)" % rc, flush=True)
+    except OSError as err:
+        print("240mp-knob: can't run 240mp-display: %s" % err, flush=True)
 
 
 def on_pressed():
-    global shutdown_timer
-    shutdown_timer = threading.Timer(SHUTDOWN_SECONDS, shut_down)
-    shutdown_timer.daemon = True
-    shutdown_timer.start()
+    global toggle_timer
+    toggle_timer = threading.Timer(TOGGLE_SECONDS, toggle_display)
+    toggle_timer.daemon = True
+    toggle_timer.start()
 
 
 def on_held():
@@ -58,10 +64,10 @@ def on_held():
 
 
 def on_released():
-    global held, shutdown_timer
-    if shutdown_timer:            # let go before 6 s: no shutdown
-        shutdown_timer.cancel()
-        shutdown_timer = None
+    global held, toggle_timer
+    if toggle_timer:              # let go before 8 s: no display switch
+        toggle_timer.cancel()
+        toggle_timer = None
     if not held:
         tap(e.KEY_ENTER)
     held = False

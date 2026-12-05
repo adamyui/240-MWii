@@ -474,6 +474,8 @@ run together. Over SSH:
 240mp-display status   # which one is set
 ```
 
+**Knob shortcut: hold the knob button for 8 seconds.** The Pi reboots on the other display (CRT to HDMI, or HDMI to CRT). It works with no picture, so it gets you back when the Pi has booted to a screen you can't see; wait for it to finish booting first. It runs `240mp-display toggle`, which you can also run yourself. After a toggle, `240mp-display auto` turns auto mode back on.
+
 **Auto mode (pick HDMI only for screens it knows).**
 - Boot one screen on HDMI with `240mp-display hdmi`, then run `240mp-display remember` while it's connected. That reads the screen's name and switches to auto mode, and no reboot is needed.
 - Repeat for each HDMI screen.

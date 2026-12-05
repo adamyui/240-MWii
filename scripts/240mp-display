@@ -8,6 +8,9 @@
 #                              and switch to auto mode (no reboot needed)
 #   240mp-display auto         HDMI when a remembered screen is plugged in at
 #                              boot, otherwise the CRT, then reboot
+#   240mp-display toggle       switch to the other output from the one that's
+#                              live now (CRT -> HDMI, HDMI -> CRT), then reboot.
+#                              Holding the knob button 8 s runs this.
 #   240mp-display forget NAME|all
 #   240mp-display list         remembered screens
 #   240mp-display status       which mode is set
@@ -36,7 +39,7 @@ SUDO=""
 [ "$(id -u)" -eq 0 ] || SUDO="sudo"
 
 usage() {
-    echo "Usage: 240mp-display crt|hdmi|auto|remember|list|status [--no-reboot]"
+    echo "Usage: 240mp-display crt|hdmi|toggle|auto|remember|list|status [--no-reboot]"
     echo "       240mp-display forget NAME|all"
     exit 1
 }
@@ -112,9 +115,27 @@ maybe_reboot() {
     fi
 }
 
+# The output in use right now: the connector the Pi is driving (with fkms only
+# the active one is listed as connected), else what config.txt says.
+live_output() {
+    local s
+    for s in "$DRM"/card*-Composite-*/status; do
+        [ -f "$s" ] && [ "$(cat "$s")" = connected ] && { echo crt; return; }
+    done
+    for s in "$DRM"/card*-HDMI-A-*/status; do
+        [ -f "$s" ] && [ "$(cat "$s")" = connected ] && { echo hdmi; return; }
+    done
+    case "$(current_mode)" in hdmi) echo hdmi ;; *) echo crt ;; esac
+}
+
 MODE="${1:-}"
 REBOOT=1
 [ "${2:-}" = "--no-reboot" ] && REBOOT=0
+
+if [ "$MODE" = toggle ]; then
+    if [ "$(live_output)" = crt ]; then MODE=hdmi; else MODE=crt; fi
+    echo "Toggling to $MODE."
+fi
 
 case "$MODE" in
     status)
