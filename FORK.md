@@ -501,6 +501,8 @@ The Pi runs full KMS (`vc4-kms-v3d`) and picks its output at boot. Over SSH:
 
 **If a switch leaves the Pi unable to boot.** Every switch first copies both files to `config.txt.240mp-prev` and `cmdline.txt.240mp-prev` on the boot partition. Put the SD card in another computer, open the `bootfs` drive, and copy those two over `config.txt` and `cmdline.txt`. The very first run also keeps `config.txt.before-240mp-display` and `cmdline.txt.before-240mp-display`.
 
+If 240-MP crashes within 5 minutes of boot (for example because it can't use the display), the Pi stays on instead of powering off, so you can still SSH in. Later crashes power off as before.
+
 ## Boot splash
 
 Instead of scrolling boot text, the Pi shows 240-MP's tape logo (the

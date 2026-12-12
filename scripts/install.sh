@@ -240,7 +240,9 @@ UNIT
 #   11    in-app update restart                          -> nothing (Restart= relaunches)
 #   12    "Reboot" from the Quit dialog                  -> reboot
 #   143   stopped by a signal (systemctl stop, pkill)    -> nothing, the Pi stays on
-#   other a crash                                        -> power off, as before
+#   other a crash                                        -> power off, as before,
+#         except in the first 5 minutes after boot: then the Pi stays on (a
+#         display problem must never leave it unreachable over SSH)
 # Installed to /usr/local/bin/240mp-stop by install.sh and install-from-source.sh.
 
 # The Pi is already rebooting or shutting down (systemd stops the app first):
@@ -253,11 +255,19 @@ if systemctl list-jobs --no-legend 2>/dev/null | grep -qE '(reboot|poweroff|halt
 fi
 
 case "${EXIT_STATUS:-}" in
+    0)   systemctl poweroff ;;
     10)  systemctl start 240mp-terminal.service ;;
     11)  : ;;
     12)  systemctl reboot ;;
     143|TERM|INT|HUP) : ;;
-    *)   systemctl poweroff ;;
+    *)
+        up=$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 999)
+        if [ "${up:-999}" -lt 300 ]; then
+            echo "240mp-stop: 240-MP crashed ($EXIT_STATUS) right after boot; staying on" >&2
+        else
+            systemctl poweroff
+        fi
+        ;;
 esac
 STOP_HELPER
     sudo chmod +x /usr/local/bin/240mp-stop
