@@ -53,4 +53,24 @@ if [ -z "$CORE_PATH" ]; then
     exit 1
 fi
 
-exec retroarch -L "$CORE_PATH" "$ROM"
+# Screen mode for the output the Pi booted on: same as retroarch.sh.
+output_config() {
+    local cfg="$HOME/.config/retroarch/240mp-output.cfg" out=crt w=0 h=0 int=false s
+    if grep -q 'video=Composite-1:d' /proc/cmdline; then out=hdmi
+    elif grep -q 'video=HDMI-A-1:d' /proc/cmdline; then out=crt
+    else
+        for s in /sys/class/drm/card*-HDMI-A-*/status; do
+            [ "$(cat "$s" 2>/dev/null)" = connected ] && out=hdmi
+        done
+    fi
+    if [ "$out" = hdmi ]; then
+        int=true
+        if grep -qs '^640x480$' /sys/class/drm/card*-HDMI-A-1/modes; then w=640; h=480; fi
+    fi
+    mkdir -p "$(dirname "$cfg")"
+    printf 'video_fullscreen_x = "%s"\nvideo_fullscreen_y = "%s"\nvideo_scale_integer = "%s"\n' \
+        "$w" "$h" "$int" > "$cfg"
+    echo "--appendconfig=$cfg"
+}
+
+exec retroarch "$(output_config)" -L "$CORE_PATH" "$ROM"

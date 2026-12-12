@@ -184,6 +184,17 @@ applies.
 - **Main Menu → Quit RetroArch** returns to 240-MP.
 - PlayStation games need BIOS files (e.g. `scph5501.bin`) in
   `~/.config/retroarch/system`.
+- **The screen mode follows the display.** The RetroArch and 240p Test Suite
+  tiles check which output the Pi booted on (`240mp-display crt` / `hdmi`)
+  and give RetroArch matching settings for that session, so `retroarch.cfg`
+  never needs editing when you switch:
+  - **CRT:** the TV's own 480i, integer scaling off.
+  - **HDMI:** 640x480 when the screen offers it (otherwise the screen's own
+    mode), integer scaling on.
+
+  These three settings (fullscreen width/height, Integer Scale) are set each
+  time a tile starts, so changing them in RetroArch's menu doesn't stick. They
+  live in `~/.config/retroarch/240mp-output.cfg`, which the tiles rewrite.
 
 ### Where ROMs go
 
@@ -476,7 +487,7 @@ switched on at boot. Over SSH:
 
 **Knob shortcut: hold the knob button for 8 seconds.** The Pi reboots on the other display (CRT to HDMI, or HDMI to CRT). It works with no picture, so it gets you back when the Pi has booted to a screen you can't see; wait for it to finish booting first. It runs `240mp-display toggle`, which you can also run yourself. After a toggle, `240mp-display auto` turns auto mode back on.
 
-**HDMI resolution.** By default HDMI mode adds **640x480** to the screen's modes, even when the screen (or a VGA adapter) doesn't list it. 240-MP still starts in the screen's preferred mode; RetroArch can switch to 640x480 with `video_fullscreen_x = "640"` / `video_fullscreen_y = "480"` in its config, for line-doubled 240p games on a VGA CRT. Pick another with `240mp-display hdmi 1280x720@60`, or `240mp-display hdmi native` to add none. The choice is remembered for later switches.
+**HDMI resolution.** By default HDMI mode adds **640x480** to the screen's modes, even when the screen (or a VGA adapter) doesn't list it. 240-MP still starts in the screen's preferred mode; the RetroArch tiles switch to 640x480 by themselves (see RetroArch below), for line-doubled 240p games on a VGA CRT. Pick another with `240mp-display hdmi 1280x720@60`, or `240mp-display hdmi native` to add none. The choice is remembered for later switches.
 
 **Pixel shape on HDMI.** A `monitorpixelaspect` line in your mpv config, which corrects video for the CRT, only applies on composite. When the Pi is on HDMI, 240-MP tells mpv the pixels are square, so the same config works on both.
 
