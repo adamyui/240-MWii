@@ -476,36 +476,30 @@ cp ~/240-MWii/scripts/oled-clock.py ~/oled/clock.py && sudo systemctl restart ol
 
 ## Switching between the CRT and an HDMI screen
 
-The Pi runs full KMS (`vc4-kms-v3d`) with both outputs available, and one is
-switched on at boot. Over SSH:
+The Pi runs full KMS (`vc4-kms-v3d`) and picks its output at boot. Over SSH:
 
 ```
-240mp-display hdmi     # HDMI (also VGA adapters), composite off, then reboots
+240mp-display hdmi     # HDMI (also VGA adapters), then reboots
 240mp-display crt      # composite (480i), HDMI off, then reboots
 240mp-display status   # which one is set, and which one the Pi booted on
 ```
 
-**Knob shortcut: hold the knob button for 8 seconds.** The Pi reboots on the other display (CRT to HDMI, or HDMI to CRT). It works with no picture, so it gets you back when the Pi has booted to a screen you can't see; wait for it to finish booting first. It runs `240mp-display toggle`, which you can also run yourself. After a toggle, `240mp-display auto` turns auto mode back on.
+**Knob shortcut: hold the knob button for 8 seconds.** The Pi reboots on the other display (CRT to HDMI, or HDMI to CRT). It works with no picture, so it gets you back when the Pi has booted to a screen you can't see; wait for it to finish booting first. It runs `240mp-display toggle`, which you can also run yourself.
 
-**HDMI resolution.** By default HDMI mode adds **640x480** to the screen's modes, even when the screen (or a VGA adapter) doesn't list it. 240-MP still starts in the screen's preferred mode; the RetroArch tiles switch to 640x480 by themselves (see RetroArch below), for line-doubled 240p games on a VGA CRT. Pick another with `240mp-display hdmi 1280x720@60`, or `240mp-display hdmi native` to add none. The choice is remembered for later switches.
+**HDMI resolution.** By default HDMI mode adds **640x480** to the screen's modes, even when the screen (or a VGA adapter) doesn't list it. 240-MP still starts in the screen's preferred mode; the RetroArch tiles switch to 640x480 by themselves (see RetroArch above), for line-doubled 240p games on a VGA CRT. Pick another with `240mp-display hdmi 1280x720@60`, or `240mp-display hdmi native` to add none. The choice is remembered.
 
 **Pixel shape on HDMI.** A `monitorpixelaspect` line in your mpv config, which corrects video for the CRT, only applies on composite. When the Pi is on HDMI, 240-MP tells mpv the pixels are square, so the same config works on both.
 
-**Auto mode (pick HDMI only for screens it knows).**
-- Boot one screen on HDMI with `240mp-display hdmi`, then run `240mp-display remember` while it's connected. That reads the screen's name and switches to auto mode, and no reboot is needed.
-- Repeat for each HDMI screen.
-- From then on, the Pi boots to HDMI when one of those screens is plugged in and turned on. Otherwise it boots to the CRT.
-- It uses the firmware's `[EDID=...]` filter in config.txt to load a second boot line, `cmdline-240mp-hdmi.txt`, for those screens.
-- `240mp-display list` shows the remembered screens. `240mp-display forget NAME` (or `forget all`) removes them. `240mp-display auto` turns auto mode back on after a `crt` / `hdmi` switch.
-- A screen it has never seen isn't detected. Some cheap VGA adapters don't pass the screen's name through, and `remember` says so when that happens. Use `hdmi` / `crt` for those.
-
-**How it works.**
+**How it works.** Each mode writes one complete setup, never a mix. (The Pi wouldn't boot with composite enabled in the driver while HDMI was the output.)
+- **hdmi:** config.txt loads `vc4-kms-v3d` without composite and sets `hdmi_force_hotplug=1`. cmdline.txt adds `video=HDMI-A-1:640x480@60`.
+- **crt:** config.txt loads `vc4-kms-v3d` with `composite=1` and sets `enable_tvout=1` (the Pi 4 needs it for composite). cmdline.txt adds `video=Composite-1:720x480@60ie` (always on, since composite can't detect a TV) and `video=HDMI-A-1:d` (HDMI off, so the picture goes to the CRT). With `sdtv_mode=2`, composite is PAL 576i.
 - Plug HDMI screens into **HDMI0**, the micro-HDMI port next to the USB-C power socket.
-- config.txt gets a marked block at the end that loads `vc4-kms-v3d` with `composite=1` and sets `enable_tvout=1`. Older `vc4-(f)kms-v3d`, `enable_tvout` and `hdmi_*` hotplug/EDID lines are commented out.
-- cmdline.txt holds the mode: `video=Composite-1:720x480@60ie` (always on, since composite can't detect a TV) with HDMI off (`video=HDMI-A-1:d`), or composite off (`video=Composite-1:d`) with `video=HDMI-A-1:640x480@60`. With `sdtv_mode=2` in config.txt, composite is PAL 576i.
+- config.txt keeps the setting in a marked block at the end. Older `vc4-(f)kms-v3d`, `enable_tvout` and `hdmi_*` hotplug/EDID lines are commented out.
 - Add `--no-reboot` to switch on the next boot instead.
-- The first run saves `config.txt.before-240mp-display` and `cmdline.txt.before-240mp-display`.
+- Auto mode (picking HDMI for remembered screens) isn't available with full KMS.
 - `install-from-source.sh` installs it to `/usr/local/bin`.
+
+**If a switch leaves the Pi unable to boot.** Every switch first copies both files to `config.txt.240mp-prev` and `cmdline.txt.240mp-prev` on the boot partition. Put the SD card in another computer, open the `bootfs` drive, and copy those two over `config.txt` and `cmdline.txt`. The very first run also keeps `config.txt.before-240mp-display` and `cmdline.txt.before-240mp-display`.
 
 ## Boot splash
 

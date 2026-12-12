@@ -3,38 +3,34 @@
 #
 #   240mp-display crt          composite at 480i (576i with sdtv_mode=2),
 #                              HDMI off, then reboot
-#   240mp-display hdmi [MODE]  HDMI, composite off, then reboot. MODE (e.g.
-#                              640x480@60, the default) is added to the
-#                              screen's modes even if it doesn't list it, so
-#                              RetroArch can switch to it; "native" adds none.
-#                              The choice is remembered for later switches.
+#   240mp-display hdmi [MODE]  HDMI only, then reboot. MODE (e.g. 640x480@60,
+#                              the default) is added to the screen's modes even
+#                              if it doesn't list it, so RetroArch can switch
+#                              to it; "native" adds none. Remembered.
 #   240mp-display toggle       switch to the other output from the one the Pi
 #                              booted on, then reboot. Holding the knob
 #                              button 8 s runs this.
-#   240mp-display remember     run while on HDMI: remember the connected screen
-#                              and switch to auto mode (no reboot needed)
-#   240mp-display auto         HDMI when a remembered screen is plugged in at
-#                              boot, otherwise the CRT, then reboot
-#   240mp-display forget NAME|all
-#   240mp-display list         remembered screens
-#   240mp-display status       which mode is set
-#   add --no-reboot to crt/hdmi/auto/toggle to switch on the next boot instead
+#   240mp-display status       which mode is set, and which one the Pi booted on
+#   add --no-reboot to crt/hdmi/toggle to switch on the next boot instead
 #
-# How it works. The Pi runs full KMS with both outputs available:
-#   config.txt   a marked block (# >>> 240mp-display >>>) loads
-#                vc4-kms-v3d with composite=1 and sets enable_tvout=1 (the
-#                Pi 4 needs it for composite). Other active vc4-(f)kms-v3d,
-#                enable_tvout= and hdmi_*_hotplug= lines are commented out
-#                (prefixed "#240mp-display# ").
-#   cmdline.txt  the mode itself, as kernel video= settings:
-#                  crt   video=Composite-1:720x480@60ie  (e: always on, since
-#                        composite can't detect a TV) and HDMI off (:d)
-#                  hdmi  composite off (:d) and video=HDMI-A-1:<MODE>
-#   auto         cmdline.txt is the crt one; for each remembered screen the
-#                firmware's [EDID=...] filter picks cmdline-240mp-hdmi.txt.
-# The first run saves config.txt.before-240mp-display and
-# cmdline.txt.before-240mp-display. Remembered screens are kept in
-# /etc/240mp-display.screens, the HDMI mode in /etc/240mp-display.hdmi-mode.
+# Each mode writes one whole, known-good setup (the Pi failed to boot with
+# composite enabled in the driver while HDMI was the output, so the two are
+# never mixed):
+#   hdmi  config.txt: vc4-kms-v3d (no composite), hdmi_force_hotplug=1
+#         cmdline.txt: video=HDMI-A-1:<MODE>
+#   crt   config.txt: vc4-kms-v3d with composite=1, enable_tvout=1 (the Pi 4
+#         needs it for composite)
+#         cmdline.txt: video=Composite-1:720x480@60ie (e: always on, since
+#         composite can't detect a TV) and video=HDMI-A-1:d (HDMI off, so
+#         240-MP and mpv draw on the CRT)
+# config.txt keeps the setting in a marked block at the end; other active
+# vc4-(f)kms-v3d, enable_tvout= and hdmi_* hotplug/EDID lines are commented
+# out ("#240mp-display# "). Every switch first copies both files to
+# config.txt.240mp-prev / cmdline.txt.240mp-prev, so if a switch ever leaves
+# the Pi unbootable, copying those back on another computer undoes it.
+# The first run also keeps config.txt.before-240mp-display and
+# cmdline.txt.before-240mp-display. The HDMI mode is kept in
+# /etc/240mp-display.hdmi-mode.
 # Installed to /usr/local/bin/240mp-display by install-from-source.sh.
 set -euo pipefail
 
@@ -42,9 +38,6 @@ CONFIG="${CONFIG:-/boot/firmware/config.txt}"
 [ -f "$CONFIG" ] || CONFIG=/boot/config.txt
 BOOT="$(dirname "$CONFIG")"
 CMDLINE="${CMDLINE:-$BOOT/cmdline.txt}"
-HDMI_CMDLINE_NAME="cmdline-240mp-hdmi.txt"
-HDMI_CMDLINE="$BOOT/$HDMI_CMDLINE_NAME"
-SCREENS="${SCREENS:-/etc/240mp-display.screens}"
 HDMI_MODE_FILE="${HDMI_MODE_FILE:-/etc/240mp-display.hdmi-mode}"
 DRM="${DRM:-/sys/class/drm}"
 PROC_CMDLINE="${PROC_CMDLINE:-/proc/cmdline}"
@@ -56,13 +49,10 @@ if [ -z "${SUDO+x}" ]; then
 fi
 
 usage() {
-    echo "Usage: 240mp-display crt|toggle|auto|remember|list|status [--no-reboot]"
+    echo "Usage: 240mp-display crt|toggle|status [--no-reboot]"
     echo "       240mp-display hdmi [WIDTHxHEIGHT@HZ|native] [--no-reboot]"
-    echo "       240mp-display forget NAME|all"
     exit 1
 }
-
-screens() { [ -f "$SCREENS" ] && grep -v '^[[:space:]]*$' "$SCREENS" || true; }
 
 hdmi_mode() {
     local m=""
@@ -71,7 +61,6 @@ hdmi_mode() {
 }
 
 # ── Kernel command line ──────────────────────────────────────────────────────
-# Composite's mode follows the TV standard in config.txt (sdtv_mode=2 is PAL).
 composite_token() {
     if grep -qE '^[[:space:]]*sdtv_mode=(2|3)([^0-9]|$)' "$CONFIG"; then
         echo "video=Composite-1:720x576@50ie,tv_mode=PAL"
@@ -86,122 +75,77 @@ base_cmdline() {
         | grep -vE '^video=(HDMI-A-[0-9]+|Composite-[0-9]+):' | grep -v '^$' | paste -sd ' ' -
 }
 
-crt_cmdline()  { echo "$(base_cmdline) $(composite_token) video=HDMI-A-1:d video=HDMI-A-2:d"; }
-hdmi_cmdline() {
-    local m line
-    m=$(hdmi_mode)
-    line="$(base_cmdline) video=Composite-1:d"
-    [ "$m" = native ] || line="$line video=HDMI-A-1:$m"
-    echo "$line"
+new_cmdline() {   # new_cmdline crt|hdmi
+    local base m
+    base=$(base_cmdline)
+    # Never write a boot line that can't find the system.
+    case " $base " in
+        *" root="*) ;;
+        *) echo "cmdline.txt looks wrong (no root=); not changing anything." >&2; exit 1 ;;
+    esac
+    if [ "$1" = crt ]; then
+        echo "$base $(composite_token) video=HDMI-A-1:d"
+    else
+        m=$(hdmi_mode)
+        if [ "$m" = native ]; then echo "$base"; else echo "$base video=HDMI-A-1:$m"; fi
+    fi
 }
 
-write_file() {   # write_file DEST CONTENT
-    local tmp
-    tmp=$(mktemp)
-    printf '%s\n' "$2" > "$tmp"
-    $SUDO cp "$tmp" "$1"
-    rm -f "$tmp"
+mode_block() {   # mode_block crt|hdmi
+    local comp=""
+    [ "$1" = crt ] && comp=",composite=1"
+    echo "$BEGIN"
+    echo "# $1 (240mp-display $1). Full KMS."
+    echo "[pi3]"
+    echo "dtoverlay=vc4-kms-v3d,cma-256$comp"
+    echo "[pi4]"
+    echo "dtoverlay=vc4-kms-v3d,cma-512$comp"
+    echo "[pi5]"
+    echo "dtoverlay=vc4-kms-v3d,cma-512$comp"
+    echo "[all]"
+    if [ "$1" = crt ]; then echo "enable_tvout=1"; else echo "hdmi_force_hotplug=1"; fi
+    echo "$END"
 }
 
-# ── config.txt ───────────────────────────────────────────────────────────────
-write_config() {   # write_config EXTRA  (extra lines for the block, e.g. auto)
+set_mode() {   # set_mode crt|hdmi
+    local line tmp
+    line=$(new_cmdline "$1")
     [ -f "$CONFIG.before-240mp-display" ] || $SUDO cp "$CONFIG" "$CONFIG.before-240mp-display"
     [ -f "$CMDLINE.before-240mp-display" ] || $SUDO cp "$CMDLINE" "$CMDLINE.before-240mp-display"
-    local tmp
+    $SUDO cp "$CONFIG" "$CONFIG.240mp-prev"
+    $SUDO cp "$CMDLINE" "$CMDLINE.240mp-prev"
+
     tmp=$(mktemp)
     sed -e "/^$BEGIN\$/,/^$END\$/d" \
         -e 's/^\([[:space:]]*\)\(enable_tvout=\|hdmi_force_hotplug=\|hdmi_ignore_hotplug=\|hdmi_ignore_edid=\|dtoverlay=vc4-f\{0,1\}kms-v3d\)/#240mp-display# \1\2/' \
         "$CONFIG" > "$tmp"
-    {
-        echo "$BEGIN"
-        echo "# Full KMS with composite and HDMI; cmdline.txt picks which one is on."
-        echo "[pi3]"
-        echo "dtoverlay=vc4-kms-v3d,cma-256,composite=1"
-        echo "[pi4]"
-        echo "dtoverlay=vc4-kms-v3d,cma-512,composite=1"
-        echo "[pi5]"
-        echo "dtoverlay=vc4-kms-v3d,cma-512,composite=1"
-        echo "[all]"
-        echo "enable_tvout=1"
-        [ -n "$1" ] && echo "$1"
-        echo "[all]"
-        echo "$END"
-    } >> "$tmp"
+    mode_block "$1" >> "$tmp"
     $SUDO cp "$tmp" "$CONFIG"
+    printf '%s\n' "$line" > "$tmp"
+    $SUDO cp "$tmp" "$CMDLINE"
     rm -f "$tmp"
-}
-
-auto_lines() {
-    local name out=""
-    while IFS= read -r name; do
-        out+="[EDID=$name]"$'\n'"cmdline=$HDMI_CMDLINE_NAME"$'\n'
-    done < <(screens)
-    printf '%s' "${out%$'\n'}"
-}
-
-set_mode() {   # set_mode crt|hdmi|auto
-    case "$1" in
-        crt)  write_config ""; write_file "$CMDLINE" "$(crt_cmdline)" ;;
-        hdmi) write_config ""; write_file "$CMDLINE" "$(hdmi_cmdline)" ;;
-        auto)
-            local hdmi_line
-            hdmi_line=$(hdmi_cmdline)          # before cmdline.txt changes
-            write_file "$HDMI_CMDLINE" "$hdmi_line"
-            write_config "$(auto_lines)"
-            write_file "$CMDLINE" "$(crt_cmdline)"
-            ;;
-    esac
+    sync
 }
 
 current_mode() {
-    if grep -qxF "$BEGIN" "$CONFIG" \
-       && sed -n "/^$BEGIN\$/,/^$END\$/p" "$CONFIG" | grep -q '^\[EDID='; then
-        echo auto
-    elif grep -q 'video=HDMI-A-1:d' "$CMDLINE"; then
-        echo crt
-    elif grep -q 'video=Composite-1:d' "$CMDLINE"; then
-        echo hdmi
-    elif grep -qE '^[[:space:]]*enable_tvout=1' "$CONFIG"; then
-        echo crt          # not set up by this version yet
-    else
-        echo hdmi
-    fi
+    if grep -q 'video=Composite-1:[0-9]' "$CMDLINE"; then echo crt
+    elif sed -n "/^$BEGIN\$/,/^$END\$/p" "$CONFIG" | grep -q 'composite=1'; then echo crt
+    else echo hdmi; fi
 }
 
 # The output the Pi booted on: from the kernel's own command line.
 live_output() {
-    if grep -q 'video=HDMI-A-1:d' "$PROC_CMDLINE"; then echo crt
-    elif grep -q 'video=Composite-1:d' "$PROC_CMDLINE"; then echo hdmi
-    else
-        # Booted before this version: whichever output is connected.
-        local s
-        for s in "$DRM"/card*-HDMI-A-*/status; do
-            [ -f "$s" ] && [ "$(cat "$s")" = connected ] && { echo hdmi; return; }
-        done
-        echo crt
-    fi
+    if grep -q 'video=Composite-1:[0-9]' "$PROC_CMDLINE"; then echo crt
+    elif grep -q 'video=HDMI-A-1:[0-9n]' "$PROC_CMDLINE" || [ -n "$(hdmi_connected)" ]; then echo hdmi
+    else echo crt; fi
 }
 
-# Print the EDID name the firmware matches ([EDID=...], the old
-# `tvservice -n` device_name): 3-letter maker ID, "-", the monitor name.
-edid_name() {
-    python3 - "$1" <<'PY'
-import sys
-d = open(sys.argv[1], "rb").read()
-if len(d) < 128 or d[:8] != b"\x00\xff\xff\xff\xff\xff\xff\x00":
-    sys.exit(1)
-v = (d[8] << 8) | d[9]
-maker = "".join(chr(((v >> s) & 31) + 64) for s in (10, 5, 0))
-name = ""
-for off in (54, 72, 90, 108):
-    blk = d[off:off + 18]
-    if blk[0:3] == b"\x00\x00\x00" and blk[3] == 0xFC:
-        name = blk[5:18].split(b"\x0a")[0].decode("ascii", "replace").rstrip()
-        break
-if not name:
-    sys.exit(2)
-print(f"{maker}-{name}")
-PY
+hdmi_connected() {
+    local s
+    for s in "$DRM"/card*-HDMI-A-*/status; do
+        [ -f "$s" ] && [ "$(cat "$s")" = connected ] && { echo yes; return; }
+    done
+    return 0
 }
 
 maybe_reboot() {
@@ -232,12 +176,6 @@ case "$MODE" in
         echo "Display: $(current_mode)   ($CONFIG, $CMDLINE)"
         echo "Booted on: $(live_output)"
         echo "HDMI mode: $(hdmi_mode)"
-        if [ -n "$(screens)" ]; then
-            echo "Remembered screens:"; screens | sed 's/^/  /'
-        fi
-        ;;
-    list)
-        if [ -n "$(screens)" ]; then screens; else echo "No screens remembered yet."; fi
         ;;
     crt)
         set_mode crt
@@ -252,65 +190,14 @@ case "$MODE" in
             echo "$ARG" | $SUDO tee "$HDMI_MODE_FILE" > /dev/null
         fi
         set_mode hdmi
-        echo "Display set to hdmi ($(hdmi_mode)); composite off."
+        echo "Display set to hdmi ($(hdmi_mode))."
         echo "Use HDMI0, the micro-HDMI port next to the USB-C power socket."
         maybe_reboot
         ;;
-    auto)
-        if [ -z "$(screens)" ]; then
-            echo "No screens remembered yet. Switch to HDMI (240mp-display hdmi), then run"
-            echo "240mp-display remember with each screen connected."
-            exit 1
-        fi
-        set_mode auto
-        echo "Display set to auto: HDMI for a remembered screen, otherwise the CRT."
-        maybe_reboot
-        ;;
-    remember)
-        found=""
-        for e in "$DRM"/card*-HDMI-A-*/edid; do
-            [ -s "$e" ] || continue
-            if n=$(edid_name "$e"); then found="$n"; break; fi
-        done
-        if [ -z "$found" ]; then
-            echo "Couldn't read a screen name from HDMI."
-            echo "Make sure the Pi booted on HDMI (240mp-display hdmi) with the screen on and"
-            echo "plugged into HDMI0. Some VGA adapters don't pass the screen's name through;"
-            echo "for those, use 240mp-display hdmi / crt instead."
-            exit 1
-        fi
-        if screens | grep -qxF "$found"; then
-            echo "Already remembered: $found"
-        else
-            echo "$found" | $SUDO tee -a "$SCREENS" > /dev/null
-            echo "Remembered: $found"
-        fi
-        set_mode auto
-        echo "Display set to auto: this screen gets HDMI at boot; with none of the"
-        echo "remembered screens plugged in, the Pi uses the CRT."
-        ;;
-    forget)
-        what="$ARG"
-        [ -n "$what" ] || usage
-        if [ "$what" = all ]; then
-            $SUDO rm -f "$SCREENS"
-            echo "Forgot all screens."
-        elif screens | grep -qxF "$what"; then
-            tmp=$(mktemp); screens | grep -vxF "$what" > "$tmp" || true
-            $SUDO cp "$tmp" "$SCREENS"; rm -f "$tmp"
-            echo "Forgot: $what"
-        else
-            echo "Not remembered: $what (see 240mp-display list)"; exit 1
-        fi
-        if [ "$(current_mode)" = auto ]; then
-            if [ -n "$(screens)" ]; then
-                set_mode auto
-            else
-                set_mode crt
-                echo "No screens left, so the display is set to crt."
-            fi
-            echo "Applies on the next boot."
-        fi
+    auto|remember|forget|list)
+        echo "Auto mode isn't available with full KMS. Use 240mp-display crt / hdmi,"
+        echo "or hold the knob button 8 s to switch."
+        exit 1
         ;;
     *) usage ;;
 esac
