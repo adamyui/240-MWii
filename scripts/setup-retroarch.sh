@@ -2,7 +2,8 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # Install RetroArch for 240-MWii and put it on the home screen.
 #
-#   • installs RetroArch and the emulator cores Debian packages
+#   • installs RetroArch and the emulator cores Debian packages, and downloads
+#     the PlayStation and N64 cores from libretro when Debian has none
 #   • creates ROM folders (one per system)
 #   • configures RetroArch for a headless Pi (KMS video, udev input) with the
 #     ROM folder as its file browser start, and Start+Select for its menu
@@ -26,7 +27,7 @@ RA_CFG="$HOME/.config/retroarch/retroarch.cfg"
 # ── RetroArch + cores ─────────────────────────────────────────────────────────
 echo "Installing RetroArch..."
 sudo apt-get update -qq
-sudo apt-get install -y retroarch
+sudo apt-get install -y retroarch curl unzip
 
 # Cores Debian packages for common systems. Each is installed only if this
 # Debian release has it, so a missing one never stops the script.
@@ -50,6 +51,43 @@ if [ ${#AVAILABLE[@]} -gt 0 ]; then
     sudo apt-get install -y "${AVAILABLE[@]}"
 fi
 echo "Emulator cores installed: ${AVAILABLE[*]:-none}"
+
+# Debian's arm64 release lacks some cores (PlayStation and N64 on Trixie).
+# For those, fetch libretro's own nightly build into the same folder,
+# unless a core for that system is already there.
+case "$(uname -m)" in
+    aarch64) BB_ARCH=aarch64; MULTIARCH=aarch64-linux-gnu ;;
+    armv7l)  BB_ARCH=armhf;   MULTIARCH=arm-linux-gnueabihf ;;
+    x86_64)  BB_ARCH=x86_64;  MULTIARCH=x86_64-linux-gnu ;;
+    *)       BB_ARCH="" ;;
+esac
+if [ -n "$BB_ARCH" ]; then
+    CORE_DIR="/usr/lib/$MULTIARCH/libretro"
+    sudo mkdir -p "$CORE_DIR"
+    fetch_core() {   # fetch_core NAME SYSTEM ALREADY-HAVE-PATTERN...
+        local name="$1" system="$2" tmp p
+        shift 2
+        for p in "$@"; do
+            if compgen -G "$CORE_DIR/$p" >/dev/null; then
+                echo "  $system: already have $(basename "$(compgen -G "$CORE_DIR/$p" | head -1)")"
+                return 0
+            fi
+        done
+        tmp=$(mktemp -d)
+        if curl -fsSL --retry 2 -o "$tmp/core.zip" \
+                "https://buildbot.libretro.com/nightly/linux/$BB_ARCH/latest/${name}_libretro.so.zip" \
+            && unzip -oq "$tmp/core.zip" -d "$tmp"; then
+            sudo install -m 644 "$tmp/${name}_libretro.so" "$CORE_DIR/"
+            echo "  $system: downloaded $name"
+        else
+            echo "  $system: could not download $name (skipped; check the network and run again)"
+        fi
+        rm -rf "$tmp"
+    }
+    echo "Checking for PlayStation and N64 cores..."
+    fetch_core pcsx_rearmed    PlayStation 'pcsx_rearmed_libretro.so' 'mednafen_psx*_libretro.so'
+    fetch_core mupen64plus_next N64        'mupen64plus*_libretro.so' 'parallel_n64_libretro.so'
+fi
 
 # RetroArch reads controllers and keyboards straight from /dev/input.
 sudo usermod -aG input "$(id -un)"
@@ -94,6 +132,14 @@ set_key rgui_browser_directory "$ROMS_DIR"
 set_key system_directory "$HOME/.config/retroarch/system"
 set_key input_menu_toggle_gamepad_combo 4   # Start + Select opens the menu
 set_key config_save_on_exit true
+
+# N64 at its native 320x240 instead of the core's 640x480: about twice as
+# fast on a Pi 4, and a CRT shows no more than that anyway. Only set if you
+# haven't picked a size yourself.
+CORE_OPTS="$(dirname "$RA_CFG")/retroarch-core-options.cfg"
+touch "$CORE_OPTS"
+grep -q '^mupen64plus-43screensize' "$CORE_OPTS" \
+    || echo 'mupen64plus-43screensize = "320x240"' >> "$CORE_OPTS"
 
 # ── Controller profiles + game databases ──────────────────────────────────────
 # What RetroArch's Online Updater would download; Debian's package lacks them.

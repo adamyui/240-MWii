@@ -177,7 +177,9 @@ bash scripts/setup-retroarch.sh /mnt/ssd/roms
 
 This installs RetroArch and Debian's emulator cores (NES, SNES, Game Boy,
 GBA, Genesis/Master System/Game Gear, PC Engine, PlayStation, and N64/DS,
-which are slow on a Pi 4). It also creates one ROM folder per system and
+which are slow on a Pi 4). Where Debian has no PlayStation or N64 core
+(Trixie on arm64), it downloads PCSX ReARMed and Mupen64Plus-Next from
+libretro. N64 renders at 320x240 to keep it fast. It also creates one ROM folder per system and
 adds the RetroArch tile. Reboot once afterwards so controller access
 applies.
 
