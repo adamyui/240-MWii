@@ -13,6 +13,21 @@ fi
 #   composite  the TV's own 480i, no integer scaling (720 wide, tall pixels)
 #   HDMI       640x480 when the screen has it (line-doubled 240p games on a
 #              VGA CRT), else the screen's own mode; integer scaling
+# Sound through ALSA (no desktop, so no PulseAudio/PipeWire to talk to).
+# HDMI only when the screen says it takes audio (an HDMI-to-VGA converter
+# usually doesn't); otherwise the Pi's headphone jack. /etc/asound.conf, if
+# present, wins: "default" then follows it, like mpv does.
+audio_device() {
+    local e
+    if [ -f /etc/asound.conf ]; then echo default; return; fi
+    for e in /proc/asound/vc4hdmi*/eld*; do
+        if grep -qs 'monitor_present.*1' "$e" && grep -qs 'eld_valid.*1' "$e"; then
+            echo "hdmi:CARD=$(basename "$(dirname "$e")"),DEV=0"; return
+        fi
+    done
+    echo "plughw:CARD=Headphones,DEV=0"
+}
+
 output_config() {
     local cfg="$HOME/.config/retroarch/240mp-output.cfg" out=crt w=0 h=0 int=false s
     if grep -q 'video=Composite-1:d' /proc/cmdline; then out=hdmi
@@ -29,6 +44,7 @@ output_config() {
     mkdir -p "$(dirname "$cfg")"
     printf 'video_fullscreen_x = "%s"\nvideo_fullscreen_y = "%s"\nvideo_scale_integer = "%s"\n' \
         "$w" "$h" "$int" > "$cfg"
+    printf 'audio_driver = "alsa"\naudio_device = "%s"\n' "$(audio_device)" >> "$cfg"
     echo "--appendconfig=$cfg"
 }
 
