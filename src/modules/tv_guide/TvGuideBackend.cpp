@@ -35,6 +35,9 @@ TvGuideBackend::TvGuideBackend(const QString &appRoot, const QString &dataRoot, 
     : QObject(parent), m_appRoot(appRoot), m_dataRoot(dataRoot),
       m_nam(new QNetworkAccessManager(this))
 {
+    QFile f(m_dataRoot + "/tv_guide_reroll.txt");
+    if (f.open(QIODevice::ReadOnly))
+        m_rerollSeed = QString::fromUtf8(f.readAll()).trimmed();
 }
 
 TvGuideBackend::~TvGuideBackend() {
@@ -366,7 +369,12 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
     if (pool.isEmpty()) return out;
 
     const QString date = QDateTime::fromMSecsSinceEpoch(dayStart).date().toString(Qt::ISODate);
-    QRandomGenerator rng(stableSeed(m_channels[channel].name + QLatin1Char('|') + date));
+    // The re-roll seed is left out until there is one, so schedules from before
+    // re-roll existed stay the same.
+    QString seed = m_channels[channel].name + QLatin1Char('|') + date;
+    if (!m_rerollSeed.isEmpty())
+        seed += QLatin1Char('|') + m_rerollSeed;
+    QRandomGenerator rng(stableSeed(seed));
 
     // Shuffle-bags: every video (and every bumper) plays once before any
     // repeats. Videos set aside while filling a shorts block, or near
@@ -521,6 +529,17 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
         }
     }
     return out;
+}
+
+void TvGuideBackend::reroll() {
+    QString seed;
+    do seed = QString::number(QRandomGenerator::global()->generate());
+    while (seed == m_rerollSeed);
+    m_rerollSeed = seed;
+    QFile f(m_dataRoot + "/tv_guide_reroll.txt");
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        f.write(seed.toUtf8());
+    m_days.clear();
 }
 
 QVector<TvGuideBackend::Airing> TvGuideBackend::daySchedule(int channel, qint64 atMs) {

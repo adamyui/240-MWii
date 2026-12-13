@@ -142,6 +142,13 @@ private:
     qint64        m_sleepAtMs      = 0;   // epoch ms the timer runs out; 0 = off
     qint64        m_lastIpcEventMs = 0;
     bool          m_paused         = false;  // mirrors mpv's pause property (watchdog exemption)
+    // 240-MWii: the volume carries over from one video to the next (the TV
+    // Guide starts a new mpv per program) and across restarts (setting
+    // "player_volume"). -1 = never changed: mpv's own default applies.
+    int           m_volume         = -1;
+    int           m_savedVolume    = -1;
+    bool          m_volumeSeen     = false;   // mpv's first report this video
+    void          saveVolume();
     QString       m_appRoot;
     QString       m_dataRoot;
     QString       m_socketPath;

@@ -71,6 +71,10 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   episodes, TV Guide airings and the menus. When it runs out the screen shows
   GOOD NIGHT, playback stops and the Pi powers off (the same power-off as
   *Quit*). Run outside the 240mp service (on a Mac, say), the app just quits.
+- **Volume** in every video player: Volume +/- on a remote or keyboard,
+  **RT / LT** on a controller (hold to keep going), Mute on a remote. The
+  volume bar shows while it changes. The volume carries over to the next
+  video (each TV Guide program is a new one) and across restarts.
 
 ## How it works
 
@@ -421,6 +425,12 @@ By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
   scroll slowly and endlessly.
 - **Up / Down** highlights a channel (scrolling pauses for a moment).
   **Select** or a click watches it.
+- **Left / Right** looks ahead in the grid, half an hour per press, up to
+  24 hours (RB / LB do the same). The clock cell shows which day you're
+  looking at; Left back to the start returns to now.
+- **Re-roll:** press **Move** (X / Y on a controller, M on a keyboard),
+  then again within 4 seconds, to deal every channel a new random
+  schedule, today's included. The new schedule stays after a restart.
 - **Watching** joins the program at the point it's airing, like live TV,
   then continues with the schedule. Blank time shows STAND BY with a
   countdown to the next program. **Back** returns to the guide.

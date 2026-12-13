@@ -24,7 +24,7 @@ class QUrl;
 // programs, only used as filler.
 //
 // Each channel gets a random schedule per day (seeded by channel + date, so it
-// is stable across restarts and new every day):
+// is stable across restarts and new every day; reroll() deals new ones):
 //   • a long video plays in full; its slot runs to the next half-hour mark
 //     (min 30 min) and the spare time is filled with random bumpers: about
 //     half in ad breaks inside the video (whole bumpers only), the rest
@@ -70,6 +70,10 @@ public:
     // What's on at atMs: { valid, blank, file, show, episode, title, start,
     // playEnd, slotEnd, offsetSec, playSec, nextTitle, nextStart }
     Q_INVOKABLE QVariantMap airingAt(int channel, double atMs);
+
+    // 240-MWii: throw away every channel's schedule and deal new random ones
+    // (today's included). The new seed is saved, so it survives restarts.
+    Q_INVOKABLE void reroll();
 
     // Grab a frame of what's airing right now (ffmpeg) → previewReady.
     Q_INVOKABLE void requestPreview(int channel);
@@ -175,6 +179,7 @@ private:
     int m_probeDone = 0;
 
     QHash<QString, QVector<Airing>> m_days;   // "channel|yyyy-MM-dd" → schedule
+    QString m_rerollSeed;   // mixed into every day's seed; "" until the first re-roll
 
     QHash<QString, QVector<Source>> m_sources;   // channel name → sources
     QHash<QString, QJsonArray> m_remoteItems;     // source id → [{ id, show, episode, durMs }]

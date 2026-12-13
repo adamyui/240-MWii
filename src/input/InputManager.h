@@ -102,7 +102,7 @@ private:
     // Arrive in QML as Qt::Key_ChannelUp/Down; a view that doesn't take them
     // gets Right/Left instead (what the shoulders did before).
     enum class Action { None, Up, Down, Left, Right, Select, Back, PlayPause, Move,
-                        ChannelUp, ChannelDown };
+                        ChannelUp, ChannelDown, VolumeUp, VolumeDown };
 
     void initSdl();
     void openController(int deviceIndex);

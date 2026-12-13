@@ -63,6 +63,7 @@ MpvController::MpvController(const QString &appRoot, const QString &dataRoot,
         sendCommand({"observe_property", 2, "duration"});
         sendCommand({"observe_property", 3, "playlist-pos"});
         sendCommand({"observe_property", 4, "pause"});
+        sendCommand({"observe_property", 5, "volume"});
     });
     connect(m_ipc, &QLocalSocket::readyRead, this, &MpvController::onIpcReadyRead);
 
@@ -123,6 +124,8 @@ void MpvController::loadAndPlay(const QString &url, float startSeconds,
     }
     m_watchdogTimer->stop();
     m_ipc->abort();
+    saveVolume();
+    m_volumeSeen = false;
     QFile::remove(m_socketPath);
     m_position    = 0;
     m_duration    = 0;
@@ -313,6 +316,14 @@ void MpvController::loadAndPlay(const QString &url, float startSeconds,
         args << QString("--image-display-duration=%1").arg(double(imageDurationSec), 0, 'f', 1);
     if (muteAudio)
         args << QStringLiteral("--no-audio");
+    // 240-MWii: start at the volume the last video ended on.
+    if (m_volume < 0 && m_appCore) {
+        bool ok = false;
+        const int v = m_appCore->get_setting(QString(), QStringLiteral("player_volume")).toString().toInt(&ok);
+        if (ok && v >= 0) m_volume = m_savedVolume = v;
+    }
+    if (m_volume >= 0)
+        args << QString("--volume=%1").arg(m_volume);
     // See ytdlEnabled above: default the hook off unless the caller opted in.
     if (!ytdlEnabled)
         args << QStringLiteral("--ytdl=no");
@@ -595,6 +606,17 @@ void MpvController::onIpcReadyRead() {
             m_paused = data.toBool();
             continue;
         }
+        if (name == "volume") {
+            // mpv's first report is just where this video started; only a
+            // change after it (Volume +/-) is the user's choice.
+            const int v = qRound(data.toDouble());
+            if (!m_volumeSeen) {
+                m_volumeSeen = true;
+                if (m_volume < 0) continue;
+            }
+            m_volume = v;
+            continue;
+        }
         const double val = data.toDouble();
         if (name == "time-pos") {
             m_position = int(val * 1000.0);
@@ -606,6 +628,13 @@ void MpvController::onIpcReadyRead() {
             m_playlistPos = int(val);
             emit playlistPosChanged(m_playlistPos);
         }
+    }
+}
+
+void MpvController::saveVolume() {
+    if (m_appCore && m_volume >= 0 && m_volume != m_savedVolume) {
+        m_appCore->save_setting(QString(), QStringLiteral("player_volume"), QString::number(m_volume));
+        m_savedVolume = m_volume;
     }
 }
 
@@ -629,6 +658,7 @@ void MpvController::onProcessFinished() {
         onIpcReadyRead();
     m_ipc->abort();
     QFile::remove(m_socketPath);
+    saveVolume();
     const int pos = m_position;
     const int dur = m_duration;
     m_position = 0;

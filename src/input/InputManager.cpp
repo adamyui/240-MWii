@@ -242,6 +242,9 @@ void InputManager::loadDefaultMapping() {
     m_buttonMap[SDL_CONTROLLER_BUTTON_RIGHTSHOULDER] = Action::ChannelUp;
     m_axisMap[SDL_CONTROLLER_AXIS_LEFTX] = { Action::Left, Action::Right };
     m_axisMap[SDL_CONTROLLER_AXIS_LEFTY] = { Action::Up,   Action::Down  };
+    // 240-MWii: the triggers change the player's volume (LT down, RT up).
+    m_axisMap[SDL_CONTROLLER_AXIS_TRIGGERLEFT]  = { Action::None, Action::VolumeDown };
+    m_axisMap[SDL_CONTROLLER_AXIS_TRIGGERRIGHT] = { Action::None, Action::VolumeUp   };
 }
 
 InputManager::Action InputManager::actionFromString(const QString &name, bool *ok) {
@@ -256,6 +259,8 @@ InputManager::Action InputManager::actionFromString(const QString &name, bool *o
     if (name == "move")       return Action::Move;
     if (name == "channel_up" || name == "ch_up")     return Action::ChannelUp;
     if (name == "channel_down" || name == "ch_down") return Action::ChannelDown;
+    if (name == "volume_up" || name == "vol_up")     return Action::VolumeUp;
+    if (name == "volume_down" || name == "vol_down") return Action::VolumeDown;
     if (name == "none")       return Action::None;
     *ok = false;
     return Action::None;
@@ -486,6 +491,14 @@ void InputManager::onConsumerControlReadable() {
         // change channel unless remapped to something else.
         if (a == Action::None && ev.code == KEY_CHANNELUP)   a = Action::ChannelUp;
         if (a == Action::None && ev.code == KEY_CHANNELDOWN) a = Action::ChannelDown;
+        // 240-MWii: so do its volume keys (Qt never sees this device).
+        if (a == Action::None && ev.code == KEY_VOLUMEUP)    a = Action::VolumeUp;
+        if (a == Action::None && ev.code == KEY_VOLUMEDOWN)  a = Action::VolumeDown;
+        if (a == Action::None && ev.code == KEY_MUTE) {
+            if (ev.value == 1)
+                emit mpvKeyRequested(QStringLiteral("MUTE"));
+            continue;
+        }
         if (a == Action::None)
             continue;
         if (ev.value == 1)
@@ -658,8 +671,8 @@ void InputManager::beginPress(Action a) {
 
     deliverPress(a, false);
 
-    if (isDirectional(a)) {
-        // Most recent direction wins the repeat slot.
+    if (isDirectional(a) || a == Action::VolumeUp || a == Action::VolumeDown) {
+        // Most recent direction (or volume) wins the repeat slot.
         m_heldDirection = a;
         m_repeatTimer.stop();
         m_repeatDelayTimer.start();
@@ -691,6 +704,12 @@ void InputManager::releaseAction(Action a) {
 // When mpv isn't running either, sendKey is a no-op, so background presses
 // while the user is in another app do nothing — same as keyboard.
 void InputManager::deliverPress(Action a, bool autoRepeat) {
+    // 240-MWii: volume always goes straight to mpv (mpv-media-keys.lua changes
+    // it and draws the bar); sendKey does nothing while no video is playing.
+    if (a == Action::VolumeUp || a == Action::VolumeDown) {
+        emit mpvKeyRequested(mpvKeyForAction(a));
+        return;
+    }
     if (windowActive() && (a == Action::ChannelUp || a == Action::ChannelDown)) {
         // Sent (not posted) so we can see whether the focused view took it.
         // If not, it's the Left/Right the shoulders have always been.
@@ -767,6 +786,8 @@ int InputManager::qtKeyForAction(Action a) {
     case Action::Move:      return Qt::Key_Menu;
     case Action::ChannelUp:   return Qt::Key_ChannelUp;
     case Action::ChannelDown: return Qt::Key_ChannelDown;
+    case Action::VolumeUp:    return Qt::Key_VolumeUp;
+    case Action::VolumeDown:  return Qt::Key_VolumeDown;
     case Action::None:      break;
     }
     return 0;
@@ -785,6 +806,8 @@ QString InputManager::mpvKeyForAction(Action a) {
     case Action::Move:      break;   // nothing to do in the player
     case Action::ChannelUp:   break;   // handled by the TV Guide view, not mpv
     case Action::ChannelDown: break;
+    case Action::VolumeUp:    return QStringLiteral("VOLUME_UP");
+    case Action::VolumeDown:  return QStringLiteral("VOLUME_DOWN");
     case Action::None:      break;
     }
     return QString();

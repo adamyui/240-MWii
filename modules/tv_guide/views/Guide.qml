@@ -4,6 +4,8 @@ import Components
 // 240-MWii TV Guide: preview of what's airing on the highlighted channel, a
 // time header for the next 90 minutes, and channel rows that scroll slowly
 // and endlessly. Up/Down pick a channel (scrolling pauses), Select watches it.
+// Left/Right look ahead in time (half an hour per press, up to 24 hours);
+// Move pressed twice re-rolls every channel's schedule.
 FocusScope {
     id: guideRoot
 
@@ -20,9 +22,12 @@ FocusScope {
     property string scanText: ""
 
     property double now: Date.now()
-    // The current half hour plus the next two.
+    // The current half hour plus the next two, moved ahead by timeOffset
+    // half hours when the user looks ahead.
     readonly property double slotMs: 30 * 60 * 1000
-    readonly property double windowStart: Math.floor(now / slotMs) * slotMs
+    readonly property int maxTimeOffset: 48
+    property int timeOffset: 0
+    readonly property double windowStart: Math.floor(now / slotMs) * slotMs + timeOffset * slotMs
     readonly property double windowEnd: windowStart + 3 * slotMs
     onWindowStartChanged: refreshPrograms()
 
@@ -104,6 +109,42 @@ FocusScope {
         scrollAnim.restart()
     }
 
+    function shiftTime(delta) {
+        var t = Math.max(0, Math.min(maxTimeOffset, timeOffset + delta))
+        if (t === timeOffset) return
+        timeOffset = t
+        pauseScroll()
+    }
+
+    // First press asks, a second one within 4 s re-rolls.
+    property bool rerollArmed: false
+    property string banner: ""
+    function rerollPressed() {
+        if (loading || channels.length === 0) return
+        if (!rerollArmed) {
+            rerollArmed = true
+            banner = "PRESS " + root.hints.move + " AGAIN FOR A NEW SCHEDULE"
+            bannerTimer.interval = 4000
+            bannerTimer.restart()
+            return
+        }
+        rerollArmed = false
+        tvGuideBackend.reroll()
+        refreshPrograms()
+        previewUrl = ""
+        previewDelay.restart()
+        banner = "NEW SCHEDULE!"
+        bannerTimer.interval = 2000
+        bannerTimer.restart()
+    }
+    function dayLabel(ms) {
+        var d = new Date(ms), t = new Date(now)
+        if (d.toDateString() === t.toDateString()) return "TODAY"
+        t.setDate(t.getDate() + 1)
+        if (d.toDateString() === t.toDateString()) return "TMRW"
+        return ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"][d.getDay()]
+    }
+
     function openChannel(i) {
         if (i < 0 || i >= channels.length) return
         navigateTo("Watch.qml", { channel: i, channelName: channels[i].name },
@@ -160,6 +201,10 @@ FocusScope {
         }
     }
     Timer {
+        id: bannerTimer
+        onTriggered: { guideRoot.banner = ""; guideRoot.rerollArmed = false }
+    }
+    Timer {
         id: resumeScroll
         interval: 10000
         onTriggered: guideRoot.scrollPaused = false
@@ -178,7 +223,14 @@ FocusScope {
     Keys.onUpPressed:   { highlight(highlighted - 1); showHighlighted() }
     Keys.onDownPressed: { highlight(highlighted + 1); showHighlighted() }
     Keys.onReturnPressed: openChannel(highlighted)
+    Keys.onLeftPressed:  shiftTime(-1)
+    Keys.onRightPressed: shiftTime(1)
     Keys.onPressed: function(event) {
+        if (event.key === Qt.Key_Menu || event.key === Qt.Key_M) {
+            if (!event.isAutoRepeat) rerollPressed()
+            event.accepted = true
+            return
+        }
         if (event.key === Qt.Key_Escape || event.key === Qt.Key_Backspace || event.key === Qt.Key_Back) {
             goBack()
             event.accepted = true
@@ -338,7 +390,9 @@ FocusScope {
                 color: root.accentColor
                 Text {
                     anchors.centerIn: parent
-                    text: guideRoot.fmtClock(guideRoot.now)
+                    // Looking ahead: which day the window is on instead of the clock.
+                    text: guideRoot.timeOffset > 0 ? "< " + guideRoot.dayLabel(guideRoot.windowStart)
+                                                   : guideRoot.fmtClock(guideRoot.now)
                     color: root.surfaceColor
                     font.family: root.globalFont
                     font.pixelSize: root.sh * 0.032
@@ -466,8 +520,30 @@ FocusScope {
         }
     }
 
+    // Re-roll prompt / confirmation, over the channel rows.
+    Rectangle {
+        visible: guideRoot.banner !== ""
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: root.sh * 0.64
+        width: bannerText.implicitWidth + root.sw * 0.06
+        height: bannerText.implicitHeight + root.sh * 0.04
+        color: root.surfaceColor
+        border.width: Math.max(2, root.sh * 0.005)
+        border.color: root.accentColor
+        Text {
+            id: bannerText
+            anchors.centerIn: parent
+            text: guideRoot.banner
+            color: root.primaryColor
+            font.family: root.globalFont
+            font.capitalization: Font.AllUppercase
+            font.pixelSize: root.sh * 0.035
+        }
+    }
+
     Text {
-        text: root.hints.back + ":BACK " + root.hints.navigate + ":CHANNEL " + root.hints.select + ":WATCH"
+        text: root.hints.back + ":BACK " + root.hints.navigate + ":CH " + root.hints.change + ":TIME "
+              + root.hints.select + ":WATCH " + root.hints.move + ":RE-ROLL"
         color: root.tertiaryColor
         font.family: root.globalFont
         anchors.bottom: parent.bottom
