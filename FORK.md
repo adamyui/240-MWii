@@ -460,8 +460,11 @@ play your "Anime Series" playlist alongside (or instead of) its folder.
    collection, series or season, and pick **+ Add "…"** at the top of it.
 
 Select a source twice to remove it. A source can name a channel that has no
-folder; it then becomes a Jellyfin-only channel. Videos stream directly
-(no transcoding). The guide asks Jellyfin for each source's videos every time
+folder; it then becomes a Jellyfin-only channel. Videos stream at the
+Jellyfin module's **Video Quality** (Settings → Jellyfin): at 480p, say,
+the server converts them to 480p while they play, so 4K videos start
+quickly. On **Direct Play** they stream as the original file. A changed
+setting applies the next time the guide opens. The guide asks Jellyfin for each source's videos every time
 it opens. If the server doesn't answer within a few seconds, those sources
 are left out and channels play from their SSD folders only (Jellyfin-only
 channels are hidden) until the next time the guide opens with the server up. Sources are saved

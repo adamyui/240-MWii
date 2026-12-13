@@ -113,6 +113,7 @@ private:
         QString episode;   // cleaned file name
         qint64  durMs = 0;
         bool    remote = false;   // a Jellyfin stream (path is its URL)
+        QString stillPath;        // Jellyfin: the original file, for preview frames
         QVector<qint64> breaksMs; // ad break points from ad_breaks.json (sorted)
     };
     struct Channel {
@@ -154,6 +155,11 @@ private:
     struct Source { QString id, name, type; };
     struct JellyfinAuth { QString server, token, userId, deviceId; };
     JellyfinAuth jellyfinAuth() const;      // from the Jellyfin module's jellyfin_auth.json
+    // The stream URL for a Jellyfin item: the original file under Direct Play,
+    // else an HLS transcode capped like the Jellyfin module's Video Quality.
+    QString jellyfinQuality() const;        // the Jellyfin module's video_quality
+    static QString jellyfinStreamUrl(const JellyfinAuth &auth, const QString &id,
+                                     const QString &quality);
     QNetworkRequest jellyfinRequest(const JellyfinAuth &auth, const QUrl &url) const;
     void loadSources();
     void saveSources() const;

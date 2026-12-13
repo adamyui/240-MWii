@@ -21,6 +21,7 @@
 #include <QStandardPaths>
 #include <QTimer>
 #include <QUrl>
+#include <QUuid>
 
 #include <algorithm>
 #include <utility>
@@ -260,6 +261,7 @@ void TvGuideBackend::finishScan() {
     // Jellyfin sources join their channel's programs (each item once).
     const JellyfinAuth auth = jellyfinAuth();
     if (!auth.server.isEmpty()) {
+        const QString quality = jellyfinQuality();
         for (Channel &ch : m_channels) {
             QSet<QString> seen;
             const QVector<Source> srcs = m_sources.value(ch.name);
@@ -272,8 +274,9 @@ void TvGuideBackend::finishScan() {
                     if (id.isEmpty() || seen.contains(id)) continue;
                     seen.insert(id);
                     Video v;
-                    v.path = auth.server + QStringLiteral("/Videos/") + id
-                             + QStringLiteral("/stream?static=true");
+                    v.stillPath = auth.server + QStringLiteral("/Videos/") + id
+                                  + QStringLiteral("/stream?static=true");
+                    v.path = jellyfinStreamUrl(auth, id, quality);
                     v.show = o["show"].toString();
                     v.episode = o["episode"].toString();
                     v.durMs = qint64(o["durMs"].toDouble());
@@ -751,7 +754,11 @@ void TvGuideBackend::requestPreview(int channel) {
     QTimer::singleShot(15000, p, [p]() { p->kill(); });
     QStringList args = { "-nostdin", "-v", "error",
                          "-ss", QString::number(a.value("offsetSec").toDouble(), 'f', 1) };
-    const QString file = a.value("file").toString();
+    QString file = a.value("file").toString();
+    // A Jellyfin transcode would start a whole encode on the server for one
+    // frame: grab it from the original file instead.
+    for (const Video &v : std::as_const(m_videos))
+        if (v.remote && v.path == file && !v.stillPath.isEmpty()) { file = v.stillPath; break; }
     if (file.startsWith(QLatin1String("http"))) {
         const JellyfinAuth auth = jellyfinAuth();
         args << "-headers"
@@ -777,6 +784,46 @@ TvGuideBackend::JellyfinAuth TvGuideBackend::jellyfinAuth() const {
     a.deviceId = o["deviceId"].toString();
     if (a.token.isEmpty() || a.userId.isEmpty()) a.server.clear();   // not signed in
     return a;
+}
+
+QString TvGuideBackend::jellyfinQuality() const {
+    QFile f(m_dataRoot + "/config.json");
+    if (!f.open(QIODevice::ReadOnly)) return QStringLiteral("auto");
+    return QJsonDocument::fromJson(f.readAll()).object()["modules"].toObject()
+               ["com.240mp.jellyfin"].toObject()["video_quality"].toString(QStringLiteral("auto"));
+}
+
+QString TvGuideBackend::jellyfinStreamUrl(const JellyfinAuth &auth, const QString &id,
+                                          const QString &quality) {
+    const QString staticUrl = auth.server + QStringLiteral("/Videos/") + id
+                              + QStringLiteral("/stream?static=true");
+    // Same caps as the Jellyfin module (JellyfinBackend::videoQuality*).
+    int height = 480, bitrate = 4000000;
+    if (quality == QLatin1String("auto")) return staticUrl;   // Direct Play
+    if (quality == QLatin1String("1080p"))     { height = 1080; bitrate = 10000000; }
+    else if (quality == QLatin1String("720p")) { height = 720;  bitrate = 6000000; }
+    else if (quality == QLatin1String("576p")) { height = 576;  bitrate = 4500000; }
+
+    // HLS, so mpv can start partway in (joining a program live): the server
+    // begins encoding at the segment asked for. The token goes in mpv's
+    // Authorization header, not the URL.
+    const int audioBitrate = 192000;
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("MediaSourceId"), id);
+    q.addQueryItem(QStringLiteral("DeviceId"),
+                   auth.deviceId.isEmpty() ? QStringLiteral("240mp-tvguide") : auth.deviceId);
+    q.addQueryItem(QStringLiteral("PlaySessionId"),
+                   QUuid::createUuid().toString(QUuid::Id128));
+    q.addQueryItem(QStringLiteral("VideoCodec"), QStringLiteral("h264"));
+    q.addQueryItem(QStringLiteral("AudioCodec"), QStringLiteral("aac"));
+    q.addQueryItem(QStringLiteral("MaxHeight"), QString::number(height));
+    q.addQueryItem(QStringLiteral("VideoBitrate"), QString::number(bitrate - audioBitrate));
+    q.addQueryItem(QStringLiteral("AudioBitrate"), QString::number(audioBitrate));
+    q.addQueryItem(QStringLiteral("TranscodingMaxAudioChannels"), QStringLiteral("2"));
+    q.addQueryItem(QStringLiteral("SegmentContainer"), QStringLiteral("ts"));
+    q.addQueryItem(QStringLiteral("BreakOnNonKeyFrames"), QStringLiteral("true"));
+    return auth.server + QStringLiteral("/Videos/") + id + QStringLiteral("/master.m3u8?")
+           + q.toString(QUrl::FullyEncoded);
 }
 
 QNetworkRequest TvGuideBackend::jellyfinRequest(const JellyfinAuth &auth, const QUrl &url) const {
