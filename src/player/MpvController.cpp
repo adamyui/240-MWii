@@ -260,8 +260,14 @@ void MpvController::loadAndPlay(const QString &url, float startSeconds,
     QStringList scriptOpts;
     if (transcodeOffsetSec > 0.5f)
         scriptOpts << QString("transcode-offset=%1").arg(double(transcodeOffsetSec), 0, 'f', 3);
-    if (screensaverTimeout > 0)
+    if (screensaverTimeout > 0) {
         scriptOpts << QString("screensaver_timeout=%1").arg(screensaverTimeout);
+        // Screen Saver Style COLOR: hand the script every theme's text color
+        // ('/'-separated — script-opts itself splits on commas).
+        const QStringList colors = screensaverColors();
+        if (!colors.isEmpty())
+            scriptOpts << QStringLiteral("screensaver_colors=") + colors.join(QLatin1Char('/'));
+    }
     // Tell the OSC scripts to hide their CROP button on decode paths where
     // --panscan would blank the video (Pi 3 overlay path, 1080p Playback ON).
     if (cropUnavailable())
@@ -828,6 +834,39 @@ QString MpvController::videoOutputLevels() const {
     if (v.compare(QStringLiteral("Full"), Qt::CaseInsensitive) == 0)
         return QStringLiteral("full");
     return {};
+}
+
+QStringList MpvController::screensaverColors() const {
+    if (!m_appCore
+        || m_appCore->get_setting(QString(), "screensaver_style").toString() != QLatin1String("COLOR"))
+        return {};
+
+    // Built-in themes' primary (text) colors, in Main.qml's theme order, then
+    // any custom schemes'. Same rules as Main.qml's screenSaverPalette():
+    // de-duplicated, near-black (T-120's) skipped — invisible on black.
+    QStringList candidates = {
+        "#FFFFFF", "#FFFFFF", "#FFFFFF", "#4AF626", "#000000",
+        "#FFB000", "#FFFFFF", "#8FF4FF", "#BFBFBF",
+    };
+    const QVariantMap customs = m_appCore->getCustomColorSchemes();
+    for (const QVariant &v : customs)
+        candidates << v.toMap().value("primary").toString();
+    candidates << m_appCore->getCustomColorScheme().value("primary").toString();
+
+    static const QRegularExpression hex("^#[0-9A-F]{6}$");
+    QStringList out;
+    for (QString c : candidates) {
+        c = c.trimmed().toUpper();
+        if (!hex.match(c).hasMatch()) continue;
+        c = c.mid(1);
+        if (out.contains(c)) continue;
+        const int r = c.mid(0, 2).toInt(nullptr, 16);
+        const int g = c.mid(2, 2).toInt(nullptr, 16);
+        const int b = c.mid(4, 2).toInt(nullptr, 16);
+        if (0.299 * r + 0.587 * g + 0.114 * b < 60) continue;
+        out << c;
+    }
+    return out;
 }
 
 bool MpvController::cropUnavailable() const {

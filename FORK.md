@@ -75,6 +75,12 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   **RT / LT** on a controller (hold to keep going), Mute on a remote. The
   volume bar shows while it changes. The volume carries over to the next
   video (each TV Guide program is a new one) and across restarts.
+- **Color screen saver.** *Settings > Screen Saver Style* picks **CLASSIC**
+  (the white VHS tape logo bouncing around) or **COLOR**: the same bouncing
+  tape, slowly fading from one theme's text color to the next (white, Terminal
+  green, Amber, Neon Blue, SMPTE grey and any custom theme's), about 4 seconds
+  per fade. T-120's black text is skipped, since it wouldn't show on the black
+  screen. It applies to both the menu screen saver and the paused-video one.
 
 ## How it works
 

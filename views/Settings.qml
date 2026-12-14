@@ -174,6 +174,18 @@ FocusScope {
             moduleId: ""
         })
 
+        // SCREEN SAVER STYLE: the bouncing tape logo in white (CLASSIC) or
+        // fading through every theme's text color (COLOR).
+        items.push({
+            type: "list_single",
+            key: "screensaver_style",
+            label: "Screen Saver Style",
+            options: ["CLASSIC", "COLOR"],
+            value: appSettings["screensaver_style"] || "CLASSIC",
+            description: "[CLASSIC] White tape logo  [COLOR] Fades through every theme's text color",
+            moduleId: ""
+        })
+
         // VCR DISPLAY: brightness of the front-panel OLED (scripts/oled-clock.py
         // watches config.json for app.oled_brightness, 1-16).
         var ob = parseInt(appSettings["oled_brightness"])

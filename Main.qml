@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Window
+import QtQuick.Effects
 import Components
 
 Window {
@@ -107,6 +108,8 @@ Window {
                 root.currentTheme = value
             } else if (key === "ui_style") {
                 root.pointerEnabled = (value !== "ORIGINAL")
+            } else if (key === "screensaver_style") {
+                root.screenSaverColor = (value === "COLOR")
             } else if (key === "screensaver_timeout") {
                 var sec = parseInt(value)
                 if (sec > 0) {
@@ -154,6 +157,7 @@ Window {
         // Screensaver: the tracker starts disabled; this is the single place the
         // saved setting is applied (live changes land in onAppSettingChanged above,
         // mirroring color_scheme). parseInt("OFF") is NaN, so OFF stays disabled.
+        root.screenSaverColor = (cfg.app && cfg.app.screensaver_style) === "COLOR"
         var ssSec = parseInt(cfg.app && cfg.app.screensaver_timeout)
         if (ssSec > 0) {
             idleTracker.threshold = ssSec
@@ -206,6 +210,25 @@ Window {
 
     // --- SCREEN SAVER STATE ---
     property bool screenSaverActive: false
+    // Screen Saver Style COLOR: the tape logo fades through every theme's text
+    // (primary) color instead of staying white.
+    property bool screenSaverColor: false
+
+    // Every theme's text color, built-ins plus custom ones, in theme order and
+    // de-duplicated. Near-black text (T-120's) is skipped: it would vanish on
+    // the saver's black background.
+    function screenSaverPalette() {
+        var out = []
+        for (var name in root.allThemes) {
+            var c = String(root.allThemes[name].primary || "").toUpperCase()
+            if (!/^#[0-9A-F]{6}$/.test(c) || out.indexOf(c) >= 0) continue
+            var r = parseInt(c.substr(1, 2), 16), g = parseInt(c.substr(3, 2), 16),
+                b = parseInt(c.substr(5, 2), 16)
+            if (0.299 * r + 0.587 * g + 0.114 * b < 60) continue
+            out.push(c)
+        }
+        return out.length ? out : ["#FFFFFF"]
+    }
 
     // Playback counts as user activity even when no key started it (an NFC
     // card tap launches mpv directly). If the saver was showing at launch,
@@ -338,6 +361,9 @@ Window {
                     bounceLogo.y = Math.random() * (usableH > 0 ? usableH : 1)
                     bounceLogo.vx = (Math.random() > 0.5 ? 1 : -1) * (1 + Math.random() * 1.5)
                     bounceLogo.vy = (Math.random() > 0.5 ? 1 : -1) * (1 + Math.random() * 1.5)
+                    logoTint.tints = root.screenSaverPalette()
+                    logoTint.tintIdx = Math.floor(Math.random() * logoTint.tints.length)
+                    logoTint.tint = logoTint.tints[logoTint.tintIdx]
                     screenSaverActive = true
                     screenSaverOverlay.forceActiveFocus()
                 }
@@ -367,6 +393,10 @@ Window {
             sourceSize.height: root.sw * 0.05
             fillMode: Image.PreserveAspectFit
             antialiasing: true
+            // COLOR style draws the logo through logoTint instead (hidden the
+            // same way AppBar hides its tinted icon; the bounce Timer and
+            // geometry keep working while it's invisible).
+            visible: !root.screenSaverColor
 
             property real vx: 0
             property real vy: 0
@@ -395,6 +425,44 @@ Window {
                         bounceLogo.y = 0
                         bounceLogo.vy = Math.abs(bounceLogo.vy)
                     }
+                }
+            }
+        }
+
+        // COLOR style: the same logo, colorized, fading from one theme text
+        // color to the next. The white Image above stays the layout/physics
+        // source.
+        MultiEffect {
+            id: logoTint
+            visible: root.screenSaverColor
+            x: bounceLogo.x
+            y: bounceLogo.y
+            width: bounceLogo.width
+            height: bounceLogo.height
+            source: bounceLogo
+            colorization: 1.0
+            colorizationColor: tint
+
+            property var tints: ["#FFFFFF"]
+            property int tintIdx: 0
+            property color tint: "#FFFFFF"
+            readonly property int fadeMs: 4000
+
+            // Off while the saver is down, so the first color is set at once
+            // on activation rather than fading in from the last session's.
+            Behavior on tint {
+                enabled: screenSaverActive
+                ColorAnimation { duration: logoTint.fadeMs }
+            }
+
+            Timer {
+                interval: logoTint.fadeMs
+                repeat: true
+                running: screenSaverActive && root.screenSaverColor
+                         && logoTint.tints.length > 1
+                onTriggered: {
+                    logoTint.tintIdx = (logoTint.tintIdx + 1) % logoTint.tints.length
+                    logoTint.tint = logoTint.tints[logoTint.tintIdx]
                 }
             }
         }

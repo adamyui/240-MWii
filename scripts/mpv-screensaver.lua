@@ -13,6 +13,41 @@ local assdraw = require("mp.assdraw")
 local timeout_sec = tonumber(mp.get_opt("screensaver_timeout") or "60") or 60
 local SPEED = 2
 
+-- Screen Saver Style COLOR: '/'-separated RRGGBB list (every theme's text
+-- color, from MpvController::screensaverColors). Empty = classic white logo.
+-- The logo fades from one color to the next over FADE_SEC, like Main.qml.
+local FADE_SEC = 4.0
+local COLORS = {}
+for hex in string.gmatch(mp.get_opt("screensaver_colors") or "", "[^/]+") do
+    if hex:match("^%x%x%x%x%x%x$") then
+        COLORS[#COLORS + 1] = {
+            tonumber(hex:sub(1, 2), 16),
+            tonumber(hex:sub(3, 4), 16),
+            tonumber(hex:sub(5, 6), 16),
+        }
+    end
+end
+local color_idx, color_t0 = 1, 0
+
+-- Current logo color as an ASS &HBBGGRR& value.
+local function logo_color()
+    if #COLORS == 0 then return "FFFFFF" end
+    local a = COLORS[color_idx]
+    local b = COLORS[color_idx % #COLORS + 1]
+    local f = 0
+    if #COLORS > 1 then
+        local elapsed = mp.get_time() - color_t0
+        if elapsed >= FADE_SEC then
+            color_idx = color_idx % #COLORS + 1
+            color_t0 = mp.get_time()
+            a, b, elapsed = b, COLORS[color_idx % #COLORS + 1], 0
+        end
+        f = elapsed / FADE_SEC
+    end
+    local function mix(i) return math.floor(a[i] + (b[i] - a[i]) * f + 0.5) end
+    return string.format("%02X%02X%02X", mix(3), mix(2), mix(1))
+end
+
 -- ─── logo ─────────────────────────────────────────────────────────────────────
 -- Vector copy of assets/images/logo.svg (44x24 units, straight segments only,
 -- filled white) so the mpv screen saver bounces the same mark as the QML one.
@@ -74,8 +109,8 @@ local function draw_frame(w, h, tx, ty)
     -- Bouncing logo on top
     a:new_event()
     a:append(string.format(
-        "{\\an7\\pos(%d,%d)\\bord0\\shad0\\1c&HFFFFFF&\\p1}%s{\\p0}",
-        math.floor(tx), math.floor(ty), logo_path
+        "{\\an7\\pos(%d,%d)\\bord0\\shad0\\1c&H%s&\\p1}%s{\\p0}",
+        math.floor(tx), math.floor(ty), logo_color(), logo_path
     ))
     overlay.res_x = w
     overlay.res_y = h
@@ -116,6 +151,10 @@ activate = function()
     y = math.floor(math.random() * math.max(1, wh - logo_h))
     vx = SPEED
     vy = SPEED
+    if #COLORS > 0 then
+        color_idx = math.random(#COLORS)
+        color_t0 = mp.get_time()
+    end
 
     for _, k in ipairs(DISMISS_KEYS) do
         mp.add_forced_key_binding(k, "ss-dismiss-" .. k, dismiss)
