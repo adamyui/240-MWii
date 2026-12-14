@@ -413,9 +413,9 @@ Window {
                     visible: false
                     source: logo.tv ? "modules/tv_guide/assets/images/logo.svg"
                                     : "assets/images/logo.svg"
-                    // Same box for both: each is as wide as the tape.
-                    sourceSize.width: root.sw * 0.05
-                    sourceSize.height: root.sw * 0.05
+                    // The TV is twice the tape's width.
+                    sourceSize.width: root.sw * (logo.tv ? 0.1 : 0.05)
+                    sourceSize.height: root.sw * (logo.tv ? 0.1 : 0.05)
                     fillMode: Image.PreserveAspectFit
                     antialiasing: true
                 }

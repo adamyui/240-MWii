@@ -99,7 +99,7 @@ local paused_sec  = 0
 -- MAX_LOGOS; kind is "tape" or "tv", ci the palette index.
 local logos = {}
 -- Set at activation, per kind: { w, h, path }, the drawing pre-scaled to
--- pixels (each 10% of the OSD width).
+-- pixels (tape 10% of the OSD width, the TV twice that).
 local shapes = {}
 
 local function random_kind()
@@ -164,7 +164,7 @@ activate = function()
     local ts = (ww * 0.1) / LOGO_UNITS_W
     shapes.tape = { w = LOGO_UNITS_W * ts, h = LOGO_UNITS_H * ts,
                     path = logo_drawing(LOGO_SUBPATHS, ts) }
-    local vs = (ww * 0.1) / TV_UNITS_W
+    local vs = (ww * 0.2) / TV_UNITS_W
     shapes.tv = { w = TV_UNITS_W * vs, h = TV_UNITS_H * vs,
                   path = logo_drawing(TV_SUBPATHS, vs) }
 
