@@ -81,11 +81,29 @@ FocusScope {
         case "BoxSet": return "COLLECTION"
         case "CollectionFolder": case "UserView": return "LIBRARY"
         case "Folder": return "FOLDER"
+        case "Episode": return "EPISODE"
+        case "Movie": return "MOVIE"
+        case "Video": case "MusicVideo": return "VIDEO"
         default: return (t || "").toUpperCase()
         }
     }
 
     function flash(text) { toast = text; toastTimer.restart() }
+
+    // Ids already on this channel in the list being added to (programs or
+    // bumpers), so single episodes / movies show as ADDED while browsing.
+    function addedIds() {
+        var out = {}
+        var src = tvGuideBackend.sourcesFor(channelName)
+        for (var i = 0; i < src.length; i++)
+            if (!!src[i].bumpers === addingBumpers) out[src[i].id] = true
+        return out
+    }
+
+    // A single video's source name: episodes keep their series in front.
+    function leafName(it) {
+        return (it.type === "Episode" && it.info) ? it.info + " · " + it.name : it.name
+    }
 
     Connections {
         target: tvGuideBackend
@@ -94,6 +112,7 @@ FocusScope {
             var top = sourcesRoot.crumbs.length > 0 ? sourcesRoot.crumbs[sourcesRoot.crumbs.length - 1] : null
             if ((top ? top.id : "") !== parentId) return          // an older request
             var r = []
+            var added = sourcesRoot.addedIds()
             if (top)
                 r.push({ kind: "addhere",
                          label: "+ ADD “" + top.name + "”" + (sourcesRoot.addingBumpers ? " AS BUMPERS" : ""),
@@ -101,7 +120,9 @@ FocusScope {
             for (var i = 0; i < items.length; i++) {
                 var it = items[i]
                 r.push({ kind: it.isFolder ? "open" : "leaf", label: it.name,
-                         value: it.isFolder ? (it.info || sourcesRoot.typeLabel(it.type)) : (it.info || ""),
+                         value: it.isFolder ? (it.info || sourcesRoot.typeLabel(it.type))
+                              : added[it.id] ? "ADDED"
+                              : (it.info || sourcesRoot.typeLabel(it.type)),
                          item: it })
             }
             sourcesRoot.status = r.length === 0 ? "NOTHING IN HERE" : ""
@@ -155,6 +176,21 @@ FocusScope {
                 crumbs = []
                 savedIndex.channel = 0
                 showChannel()
+            } else if (row.kind === "leaf") {
+                // A single episode / movie: add it and stay here, so several
+                // can be picked in a row. Select again on an added one is a no-op.
+                if (addedIds()[row.item.id]) {
+                    flash("ALREADY ON " + channelName.toUpperCase())
+                    return
+                }
+                tvGuideBackend.addSource(channelName, row.item.id, leafName(row.item),
+                                         row.item.type, addingBumpers)
+                flash("ADDED " + row.label.toUpperCase() + (addingBumpers ? " AS BUMPER" : "")
+                      + " TO " + channelName.toUpperCase())
+                var upd = rows.slice()
+                var keep = list.currentIndex
+                upd[keep] = Object.assign({}, row, { value: "ADDED" })
+                setRows(upd, keep)
             } else if (row.kind === "open") {
                 var c = crumbs.slice()
                 c.push({ id: row.item.id, type: row.item.type, name: row.item.name })

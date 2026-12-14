@@ -507,6 +507,10 @@ play your "Anime Series" playlist alongside (or instead of) its folder.
 2. **Settings → TV Guide → TV Guide Sources**, pick a channel.
 3. **+ Add Jellyfin Source**, browse to a playlist, library, folder,
    collection, series or season, and pick **+ Add "…"** at the top of it.
+   Or add a single episode or movie: select it in the list and it's added
+   right away (it then shows **ADDED**). You stay in that folder, so you can
+   pick several in a row; Back when done. Single episodes show in the
+   channel's source list as **Series · Episode**.
 
 **+ Add Jellyfin Bumpers** works the same way, but that folder's videos
 become the channel's bumpers (the filler between and inside programs), on top

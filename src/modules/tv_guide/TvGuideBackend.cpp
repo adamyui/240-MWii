@@ -1184,9 +1184,14 @@ void TvGuideBackend::startRemote() {
         const QString id = it.key();
         QUrl url;
         QUrlQuery q;
+        static const QStringList kSingleTypes = { "Episode", "Movie", "Video", "MusicVideo" };
         if (it.value() == QLatin1String("Playlist")) {
             url = QUrl(auth.server + "/Playlists/" + id + "/Items");
             q.addQueryItem("userId", auth.userId);
+        } else if (kSingleTypes.contains(it.value())) {
+            // A single episode / movie added on its own: just that item.
+            url = QUrl(auth.server + "/Users/" + auth.userId + "/Items");
+            q.addQueryItem("Ids", id);
         } else {
             url = QUrl(auth.server + "/Users/" + auth.userId + "/Items");
             q.addQueryItem("ParentId", id);
