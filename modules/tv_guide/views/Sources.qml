@@ -2,7 +2,8 @@ import QtQuick
 import Components
 
 // Settings > TV Guide > TV Guide Sources (opened from ModuleSettings).
-// Pick a channel, then add Jellyfin playlists / libraries / folders /
+// Pick a channel, then switch its SCHEDULE between the half-hour grid and
+// cable-style (programs + ~25% ads, starting at any 5 minutes), or add Jellyfin playlists / libraries / folders /
 // collections / series / seasons to it (as programs, or as bumpers: filler
 // like <Channel>/bumpers/), or remove ones it has. Saved by
 // tvGuideBackend (tv_guide_sources.json); the guide rescans next time it opens.
@@ -34,8 +35,9 @@ FocusScope {
         var r = []
         for (var i = 0; i < list.length; i++) {
             var n = list[i].sources
-            r.push({ kind: "channel", label: list[i].name,
-                     value: n === 0 ? "" : (n + (n === 1 ? " SOURCE" : " SOURCES")) })
+            var v = n === 0 ? "" : (n + (n === 1 ? " SOURCE" : " SOURCES"))
+            if (list[i].cable) v = v === "" ? "CABLE" : v + " · CABLE"
+            r.push({ kind: "channel", label: list[i].name, value: v })
         }
         if (r.length === 0)
             status = "NO CHANNELS YET\n\nMAKE ONE FOLDER PER CHANNEL IN THE\nTV GUIDE FOLDER (CHANNELS FOLDER SETTING)"
@@ -46,7 +48,9 @@ FocusScope {
         mode = "channel"
         status = ""
         armedRemove = -1
-        var r = [{ kind: "add", label: "+ ADD JELLYFIN SOURCE", value: "" },
+        var cable = tvGuideBackend.channelStyle(channelName) === "cable"
+        var r = [{ kind: "style", label: "SCHEDULE", value: cable ? "CABLE-STYLE" : "HALF-HOUR GRID" },
+                 { kind: "add", label: "+ ADD JELLYFIN SOURCE", value: "" },
                  { kind: "addbumpers", label: "+ ADD JELLYFIN BUMPERS", value: "" }]
         var src = tvGuideBackend.sourcesFor(channelName)
         for (var i = 0; i < src.length; i++)
@@ -123,7 +127,13 @@ FocusScope {
             showChannel()
         } else if (mode === "channel") {
             savedIndex.channel = list.currentIndex
-            if (row.kind === "add" || row.kind === "addbumpers") {
+            if (row.kind === "style") {
+                var toCable = tvGuideBackend.channelStyle(channelName) !== "cable"
+                tvGuideBackend.setChannelStyle(channelName, toCable ? "cable" : "grid")
+                flash(toCable ? "CABLE-STYLE: PROGRAMS + ~25% ADS, ANY 5 MIN"
+                              : "HALF-HOUR GRID: PROGRAMS START ON :00 / :30")
+                showChannel()
+            } else if (row.kind === "add" || row.kind === "addbumpers") {
                 addingBumpers = row.kind === "addbumpers"
                 crumbs = []
                 browse()
@@ -213,7 +223,7 @@ FocusScope {
         Keys.onRightPressed: {
             // Right opens folders / channels too (not add or remove).
             var row = sourcesRoot.rows[currentIndex]
-            if (row && (row.kind === "open" || row.kind === "channel")) sourcesRoot.select()
+            if (row && (row.kind === "open" || row.kind === "channel" || row.kind === "style")) sourcesRoot.select()
         }
         Keys.onPressed: function(event) {
             if (event.key === Qt.Key_Escape || event.key === Qt.Key_Backspace

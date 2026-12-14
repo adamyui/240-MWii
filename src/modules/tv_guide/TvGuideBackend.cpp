@@ -407,13 +407,20 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
     auto next = [&]() -> int {
         return deferred.isEmpty() ? fresh() : deferred.takeFirst();
     };
-    auto slotsFor = [&](qint64 dur) -> qint64 {      // round UP to whole half hours
-        return std::max<qint64>(1, (dur + kHalfHourMs - 1) / kHalfHourMs);
+    // A program's slot: up to the next half-hour mark, or cable-style its
+    // length plus about a quarter for ads, rounded up to 5 minutes.
+    const bool cable = m_cableChannels.contains(m_channels[channel].name);
+    auto slotFor = [&](qint64 dur) -> qint64 {
+        if (cable) {
+            const qint64 want = dur + dur / 4;
+            return std::max<qint64>(1, (want + kCableStepMs - 1) / kCableStepMs) * kCableStepMs;
+        }
+        return std::max<qint64>(1, (dur + kHalfHourMs - 1) / kHalfHourMs) * kHalfHourMs;
     };
     auto fits = [&](int v, qint64 remaining) {
         const qint64 d = m_videos[v].durMs;
         return d < kShortMs ? remaining >= kHalfHourMs || d <= remaining
-                            : slotsFor(d) * kHalfHourMs <= remaining;
+                            : slotFor(d) <= remaining;
     };
 
     // The next bumper from the shuffle-bag (peek leaves it there).
@@ -494,7 +501,7 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
             fill(cur, blockEnd, g, true);
             t = blockEnd;
         } else {
-            // Plays in full; bumpers up to the next half-hour mark. Most of
+            // Plays in full; bumpers to the end of its slot. Most of
             // that spare time airs as ad breaks inside the video, like real
             // TV; a short stretch (up to kTailMs, a quarter of it at most)
             // plus whatever the breaks can't hold follows it. The breaks go
@@ -505,7 +512,7 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
             // than kMaxBreakMs, and only whole ones (none is cut short
             // mid-show). A break point that gets no bumper doesn't stop the
             // show; if none does, all of the spare time goes at the end.
-            const qint64 slotEnd = t + slotsFor(dur) * kHalfHourMs;
+            const qint64 slotEnd = t + slotFor(dur);
             const qint64 spare = slotEnd - t - dur;
             QVector<qint64> points = m_videos[v].breaksMs;
             if (points.isEmpty()) {
@@ -867,9 +874,13 @@ QString TvGuideBackend::jellyfinToken() {
 
 void TvGuideBackend::loadSources() {
     m_sources.clear();
+    m_cableChannels.clear();
     QFile f(m_dataRoot + "/tv_guide_sources.json");
     if (!f.open(QIODevice::ReadOnly)) return;
-    const QJsonObject channels = QJsonDocument::fromJson(f.readAll()).object()["channels"].toObject();
+    const QJsonObject rootObj = QJsonDocument::fromJson(f.readAll()).object();
+    for (const QJsonValue &v : rootObj["cable"].toArray())
+        if (!v.toString().isEmpty()) m_cableChannels.insert(v.toString());
+    const QJsonObject channels = rootObj["channels"].toObject();
     for (auto it = channels.begin(); it != channels.end(); ++it) {
         QVector<Source> list;
         for (const QJsonValue &v : it.value().toArray()) {
@@ -891,9 +902,12 @@ void TvGuideBackend::saveSources() const {
                                 { "bumpers", s.bumpers } };
         if (!arr.isEmpty()) channels.insert(it.key(), arr);
     }
+    QStringList cable(m_cableChannels.begin(), m_cableChannels.end());
+    cable.sort(Qt::CaseInsensitive);
     QFile f(m_dataRoot + "/tv_guide_sources.json");
     if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
-        f.write(QJsonDocument(QJsonObject{ { "version", 1 }, { "channels", channels } }).toJson());
+        f.write(QJsonDocument(QJsonObject{ { "version", 1 }, { "channels", channels },
+                                           { "cable", QJsonArray::fromStringList(cable) } }).toJson());
 }
 
 QVariantList TvGuideBackend::channelFolders() {
@@ -912,6 +926,7 @@ QVariantList TvGuideBackend::channelFolders() {
     for (int i = 0; i < names.size(); ++i)
         out << QVariantMap{ { "name", names[i] },
                             { "sources", int(m_sources.value(names[i]).size()) },
+                            { "cable", m_cableChannels.contains(names[i]) },
                             { "folder", i < folders } };
     return out;
 }
@@ -947,6 +962,23 @@ void TvGuideBackend::removeSource(const QString &channel, int index) {
     saveSources();
     m_ready = false;
     emit sourcesChanged();
+}
+
+QString TvGuideBackend::channelStyle(const QString &channel) {
+    loadSources();
+    return m_cableChannels.contains(channel) ? QStringLiteral("cable") : QStringLiteral("grid");
+}
+
+void TvGuideBackend::setChannelStyle(const QString &channel, const QString &style) {
+    if (channel.isEmpty()) return;
+    loadSources();
+    const bool cable = style == QLatin1String("cable");
+    if (cable == m_cableChannels.contains(channel)) return;
+    if (cable) m_cableChannels.insert(channel);
+    else m_cableChannels.remove(channel);
+    saveSources();
+    m_days.clear();                                // new slots from now on
+    m_ready = false;                               // rescanned next time the guide opens
 }
 
 // One level of the Jellyfin library, for the sources picker.

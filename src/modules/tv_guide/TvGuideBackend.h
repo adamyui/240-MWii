@@ -26,7 +26,9 @@ class QUrl;
 // Each channel gets a random schedule per day (seeded by channel + date, so it
 // is stable across restarts and new every day; reroll() deals new ones):
 //   • a long video plays in full; its slot runs to the next half-hour mark
-//     (min 30 min) and the spare time is filled with random bumpers: most
+//     (min 30 min), or on a cable-style channel (setChannelStyle) to its
+//     length + 25% rounded up to 5 min, so programs can start at :40 or
+//     :55 like cable TV, and the spare time is filled with random bumpers: most
 //     in ad breaks inside the video (whole bumpers only, up to 4 min each),
 //     about 2 min plus any overflow after it. The breaks go at the video's
 //     break points from <TV Guide folder>/ad_breaks.json, else evenly
@@ -92,6 +94,10 @@ public:
                                const QString &name, const QString &type,
                                bool bumpers = false);
     Q_INVOKABLE void removeSource(const QString &channel, int index);
+    // How a channel's slots are timed: "grid" (to the half hour) or "cable"
+    // (length + 25%, to 5 min). Saved in tv_guide_sources.json.
+    Q_INVOKABLE QString channelStyle(const QString &channel);
+    Q_INVOKABLE void setChannelStyle(const QString &channel, const QString &style);
     Q_INVOKABLE bool jellyfinSignedIn();
     // The token mpv needs for Jellyfin streams (empty when not signed in).
     Q_INVOKABLE QString jellyfinToken();
@@ -196,6 +202,7 @@ private:
     QString m_rerollSeed;   // mixed into every day's seed; "" until the first re-roll
 
     QHash<QString, QVector<Source>> m_sources;   // channel name → sources
+    QSet<QString> m_cableChannels;               // channels timed cable-style
     QHash<QString, QJsonArray> m_remoteItems;     // source id → [{ id, show, episode, durMs }]
                                                   // (last good list; saved in tv_guide_remote.json)
     bool m_remoteLoaded = false;
@@ -209,6 +216,7 @@ private:
 
     static constexpr qint64 kMinuteMs   = 60LL * 1000;
     static constexpr qint64 kHalfHourMs = 30LL * 60 * 1000;
+    static constexpr qint64 kCableStepMs = 5LL * 60 * 1000;   // cable-style slots round to this
     static constexpr qint64 kMaxBreakMs = 4LL * 60 * 1000;    // longest ad break inside a show
     static constexpr qint64 kTailMs     = 2LL * 60 * 1000;    // bumpers kept for after a show
     static constexpr qint64 kShortMs    = 12LL * 60 * 1000;   // shorter → 30-min blocks

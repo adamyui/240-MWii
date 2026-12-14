@@ -398,6 +398,16 @@ By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
   movie gets six breaks of about 3½ minutes, one every 13–14 minutes. If even one
   bumper won't fit (say, a 29½-minute episode), all of the spare time goes
   at the end.
+- **Cable-style channels:** by default programs start on the half hour, so
+  a 31-minute episode gets a 60-minute slot and ends with a long run of
+  bumpers. Switch a channel to cable-style in **Settings → TV Guide → TV
+  Guide Sources → (channel) → Schedule** and each program instead gets its
+  own length plus about 25% for commercials, rounded up to 5 minutes, the
+  way cable channels ran movies: a 31-minute episode gets 40 minutes, a
+  44-minute one 55, a 95-minute movie 2 hours, so the next program may start
+  at :40 or :55. Breaks are spread through it the same way. Shorts blocks
+  stay 30 minutes. Channels on cable-style show **CABLE** in the channel
+  list. A change applies from the next time the guide opens.
 - **Real break points:** put an `ad_breaks.json` in the TV Guide folder
   (next to the channel folders) to have breaks where the episode originally
   cut to commercial. Bumpers are shared out evenly between that episode's
