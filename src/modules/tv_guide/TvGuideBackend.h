@@ -49,6 +49,10 @@ class QUrl;
 // it gave is used, so the schedule stays the same (those programs just can't
 // play until it's back). Sources are saved in tv_guide_sources.json. A source can name a channel
 // that has no folder: it becomes a Jellyfin-only channel (no bumpers).
+// Bumpers in a channel's bumpers/ folder that are 4:3 pictures with black bars
+// on the sides of a widescreen file are found in the background after a scan
+// (ffmpeg cropdetect, cached in <dataRoot>/tv_guide_crops.json), and
+// scripts/mpv-tvguide-crop.lua cuts the bars off while they play.
 // Durations come from ffprobe and are cached in <dataRoot>/tv_guide_durations.json
 // so only new files are probed. Times are epoch milliseconds (JS Date.now()).
 class TvGuideBackend : public QObject {
@@ -153,6 +157,14 @@ private:
     void probeNext();
     void finishScan();
     void loadAdBreaks();          // <TV Guide folder>/ad_breaks.json → Video::breaksMs
+    // Side-bar detection for local bumpers (one ffmpeg at a time, low priority).
+    void loadCrops();
+    void saveCrops() const;
+    void startCropScan();
+    void cropNext();
+    static QString parseCrop(const QString &ffmpegLog);   // → "WxH+X+Y" or ""
+    QString cropFor(int video) const;                     // cached result for a video
+    QStringList cropArgs(const QStringList &ranges) const;
     // By value (implicitly shared): a later call may rehash m_days.
     QVector<Airing> daySchedule(int channel, qint64 atMs);
     QVector<Airing> buildDay(int channel, qint64 dayStart, qint64 dayEnd) const;
@@ -210,6 +222,12 @@ private:
     int m_remotePending = 0;
     QSet<QString> m_remoteDown;                  // sources the server didn't return this scan
                                                  // (their saved list is used instead)
+
+    struct CropEntry { qint64 size = 0; qint64 mtime = 0; QString crop; };
+    QHash<QString, CropEntry> m_crops;          // bumper path → side bars to cut ("" = none)
+    bool m_cropsLoaded = false;
+    QStringList m_cropQueue;
+    QProcess *m_cropProc = nullptr;
 
     QProcess *m_preview = nullptr;
     int m_previewSerial = 0;

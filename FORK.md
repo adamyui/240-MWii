@@ -383,6 +383,14 @@ By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
 - **Bumpers:** put them in a `bumpers` folder inside each channel (for
   example `Toonami/bumpers/`). They are never scheduled as programs; they
   fill the time between programs in random order.
+- **4:3 commercials in widescreen files** (black bars left and right, common
+  in YouTube copies) are found automatically and play with the bars cut off,
+  filling a 4:3 screen. After the guide opens, it checks each new bumper in
+  the background (about a second or two each with ffmpeg, once per file,
+  saved in `tv_guide_crops.json`), so a new batch of bumpers is cropped once
+  the check has reached them. Only bumpers in `bumpers/` folders on the SSD
+  are checked, not shows, movies or Jellyfin bumpers; only solid black bars
+  count, and the picture keeps its full height.
 - **Nothing is cut.** Every video plays in full. Its slot runs to the next
   half-hour mark, and bumpers fill the rest: a 22-minute episode gets 8
   minutes of bumpers, a 31-minute special runs to the hour, and a

@@ -43,6 +43,7 @@ TvGuideBackend::TvGuideBackend(const QString &appRoot, const QString &dataRoot, 
 
 TvGuideBackend::~TvGuideBackend() {
     if (m_preview) m_preview->kill();
+    if (m_cropProc) { m_cropProc->disconnect(this); m_cropProc->kill(); }
 }
 
 // ── Folder ────────────────────────────────────────────────────────────────────
@@ -306,6 +307,7 @@ void TvGuideBackend::finishScan() {
     m_channels = kept;
     m_days.clear();
     m_ready = !m_channels.isEmpty();
+    startCropScan();
     emit readyChanged();
     if (!m_ready)
         emit errorOccurred(m_sources.isEmpty()
@@ -690,6 +692,26 @@ QVariantMap TvGuideBackend::airingAt(int channel, double atMsD) {
                     + QString::number(double(len) / 1000.0, 'f', 3);
         }
         r["edl"] = segs.size() > 1 ? QStringLiteral("edl://") + segs.join(QLatin1Char(';')) : QString();
+    }
+    // Bumpers with side bars to cut: as timeline ranges for the EDL run, and
+    // for this file alone (the one-file-at-a-time fallback).
+    {
+        QStringList ranges;
+        double pos = 0;
+        for (int k = i; k <= l; ++k) {
+            const qint64 from = (k == i) ? at : day[k].start;
+            const double len = double(day[k].playEnd - from) / 1000.0;
+            if (len <= 0) continue;
+            const QString crop = cropFor(day[k].video);
+            if (!crop.isEmpty())
+                ranges << QString::number(pos, 'f', 3) + QLatin1Char(':')
+                          + QString::number(pos + len, 'f', 3) + QLatin1Char(':') + crop;
+            pos += len;
+        }
+        r["cropArgs"] = cropArgs(ranges);
+        const QString own = cropFor(a.video);
+        r["cropArgsFile"] = cropArgs(own.isEmpty() ? QStringList()
+                                     : QStringList{ QStringLiteral("0:999999:") + own });
     }
     // Any Jellyfin stream in what will play: the player passes the token.
     {
@@ -1154,4 +1176,138 @@ void TvGuideBackend::saveRemoteCache() const {
     QFile f(m_dataRoot + "/tv_guide_remote.json");
     if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
         f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
+}
+
+// ── Side bars on bumpers ─────────────────────────────────────────────────────
+// A 4:3 commercial saved in a widescreen file has black bars left and right;
+// on a 4:3 screen it then shows as a small box. After each scan, local bumpers
+// not checked yet go through ffmpeg's cropdetect one at a time (first 20 s,
+// lowest priority, so the guide and playback aren't held up); the bars found
+// are cut off when the bumper plays. Results: tv_guide_crops.json, by path,
+// size and date, so each file is only checked once.
+void TvGuideBackend::loadCrops() {
+    m_crops.clear();
+    QFile f(m_dataRoot + "/tv_guide_crops.json");
+    if (!f.open(QIODevice::ReadOnly)) return;
+    const QJsonObject files = QJsonDocument::fromJson(f.readAll()).object()["files"].toObject();
+    for (auto it = files.begin(); it != files.end(); ++it) {
+        const QJsonObject e = it.value().toObject();
+        CropEntry c;
+        c.size  = qint64(e["s"].toDouble());
+        c.mtime = qint64(e["m"].toDouble());
+        c.crop  = e["c"].toString();
+        m_crops.insert(it.key(), c);
+    }
+}
+
+void TvGuideBackend::saveCrops() const {
+    QJsonObject files;
+    for (auto it = m_crops.begin(); it != m_crops.end(); ++it)
+        files.insert(it.key(), QJsonObject{ { "s", double(it.value().size) },
+                                            { "m", double(it.value().mtime) },
+                                            { "c", it.value().crop } });
+    QFile f(m_dataRoot + "/tv_guide_crops.json");
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        f.write(QJsonDocument(QJsonObject{ { "version", 1 }, { "files", files } }).toJson(QJsonDocument::Compact));
+}
+
+void TvGuideBackend::startCropScan() {
+    if (!m_cropsLoaded) { loadCrops(); m_cropsLoaded = true; }
+    m_cropQueue.clear();
+    for (const Channel &ch : std::as_const(m_channels)) {
+        for (int b : ch.bumpers) {
+            const Video &v = m_videos[b];
+            if (v.remote) continue;                    // Jellyfin bumpers aren't checked
+            const QFileInfo fi(v.path);
+            const auto c = m_crops.constFind(v.path);
+            if (c != m_crops.constEnd() && c->size == fi.size()
+                && c->mtime == fi.lastModified().toSecsSinceEpoch())
+                continue;
+            if (!m_cropQueue.contains(v.path)) m_cropQueue << v.path;
+        }
+    }
+    if (!m_cropProc) cropNext();
+}
+
+void TvGuideBackend::cropNext() {
+    if (m_cropQueue.isEmpty()) return;
+    const QString path = m_cropQueue.takeFirst();
+    auto *p = new QProcess(this);
+    m_cropProc = p;
+    p->setProcessChannelMode(QProcess::MergedChannels);
+    auto done = [this, p, path]() {
+        if (p->property("handled").toBool()) return;
+        p->setProperty("handled", true);
+        const QFileInfo fi(path);
+        CropEntry c;
+        c.size  = fi.size();
+        c.mtime = fi.lastModified().toSecsSinceEpoch();
+        c.crop  = parseCrop(QString::fromUtf8(p->readAll()));   // "" when unreadable too
+        m_crops.insert(path, c);
+        saveCrops();
+        if (!c.crop.isEmpty())
+            qInfo("[TvGuide] side bars on %s: cut to %s", qPrintable(fi.fileName()), qPrintable(c.crop));
+        p->deleteLater();
+        if (m_cropProc == p) m_cropProc = nullptr;
+        cropNext();
+    };
+    connect(p, &QProcess::finished, this, done);
+    connect(p, &QProcess::errorOccurred, this, [done](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart) done();
+    });
+    QTimer::singleShot(90000, p, [p]() { p->kill(); });
+    QStringList args{ "-hide_banner", "-nostdin", "-t", "20", "-i", path,
+                      "-an", "-sn", "-dn", "-vf", "cropdetect=limit=24:round=2:reset=0",
+                      "-f", "null", "-" };
+    if (!QStandardPaths::findExecutable("nice").isEmpty()) {
+        args.prepend(QStringLiteral("ffmpeg"));
+        args.prepend(QStringLiteral("19"));
+        args.prepend(QStringLiteral("-n"));
+        p->start(QStringLiteral("nice"), args);
+    } else {
+        p->start(QStringLiteral("ffmpeg"), args);
+    }
+}
+
+// cropdetect with reset=0 grows one box around everything that isn't black
+// over the whole run, so fades and dark scenes don't count. Only bars on the
+// sides of a full-height 4:3 picture are cut (the picture keeps its full
+// height); anything else is left alone.
+QString TvGuideBackend::parseCrop(const QString &log) {
+    static const QRegularExpression streamRe(
+        QStringLiteral(R"(Stream #\d+:\d+.*?: Video: .*?\s(\d{2,5})x(\d{2,5})[\s,](?:\[SAR (\d+):(\d+))?)"));
+    static const QRegularExpression cropRe(QStringLiteral(R"(crop=(\d+):(\d+):(\d+):(\d+))"));
+    const QRegularExpressionMatch sm = streamRe.match(log);
+    if (!sm.hasMatch()) return QString();
+    const int W = sm.captured(1).toInt(), H = sm.captured(2).toInt();
+    double sar = 1.0;
+    if (!sm.captured(3).isEmpty() && sm.captured(4).toInt() > 0)
+        sar = sm.captured(3).toDouble() / sm.captured(4).toDouble();
+    if (sar <= 0) sar = 1.0;
+    QRegularExpressionMatch last;
+    for (auto it = cropRe.globalMatch(log); it.hasNext(); ) last = it.next();
+    if (!last.hasMatch() || W <= 0 || H <= 0) return QString();
+    const int w = last.captured(1).toInt(), h = last.captured(2).toInt();
+    const int x = last.captured(3).toInt();
+    if (w <= W / 3 || w > W * 9 / 10) return QString();   // no side bars (or nearly all black)
+    if (h < H * 9 / 10) return QString();                 // bars top and bottom too: leave it
+    const double aspect = w * sar / H;
+    if (aspect < 1.15 || aspect > 1.5) return QString();  // not a 4:3 picture
+    return QStringLiteral("%1x%2+%3+0").arg(w).arg(H).arg(x);
+}
+
+QString TvGuideBackend::cropFor(int video) const {
+    if (video < 0 || video >= m_videos.size()) return QString();
+    const Video &v = m_videos[video];
+    if (v.remote) return QString();
+    const auto c = m_crops.constFind(v.path);
+    return c == m_crops.constEnd() ? QString() : c->crop;
+}
+
+// mpv args that load the crop script with "from:to:WxH+X+Y;…" (seconds on
+// the player's timeline); none when nothing needs cutting.
+QStringList TvGuideBackend::cropArgs(const QStringList &ranges) const {
+    if (ranges.isEmpty()) return {};
+    return { QStringLiteral("--script=") + m_appRoot + QStringLiteral("/scripts/mpv-tvguide-crop.lua"),
+             QStringLiteral("--script-opts-append=tvcrop=") + ranges.join(QLatin1Char(';')) };
 }
