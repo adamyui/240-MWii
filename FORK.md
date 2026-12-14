@@ -79,8 +79,10 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   (the white VHS tape logo bouncing around) or **COLOR**: the same bouncing
   tape, slowly fading from one theme's text color to the next (white, Terminal
   green, Amber, Neon Blue, SMPTE grey and any custom theme's), about 4 seconds
-  per fade. T-120's black text is skipped, since it wouldn't show on the black
-  screen. It applies to both the menu screen saver and the paused-video one.
+  per fade. Every 20 seconds the newest tape splits in two (the copy heads off
+  the other way), up to 4 tapes, each a color step apart from the others.
+  T-120's black text is skipped, since it wouldn't show on the black screen.
+  It applies to both the menu screen saver and the paused-video one.
 
 ## How it works
 

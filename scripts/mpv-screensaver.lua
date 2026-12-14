@@ -15,8 +15,11 @@ local SPEED = 2
 
 -- Screen Saver Style COLOR: '/'-separated RRGGBB list (every theme's text
 -- color, from MpvController::screensaverColors). Empty = classic white logo.
--- The logo fades from one color to the next over FADE_SEC, like Main.qml.
+-- Like Main.qml: each logo fades from one color to the next over FADE_SEC,
+-- and another logo splits off every SPLIT_SEC, up to MAX_LOGOS.
 local FADE_SEC = 4.0
+local SPLIT_SEC = 20.0
+local MAX_LOGOS = 4
 local COLORS = {}
 for hex in string.gmatch(mp.get_opt("screensaver_colors") or "", "[^/]+") do
     if hex:match("^%x%x%x%x%x%x$") then
@@ -27,23 +30,19 @@ for hex in string.gmatch(mp.get_opt("screensaver_colors") or "", "[^/]+") do
         }
     end
 end
-local color_idx, color_t0 = 1, 0
+-- Colors run on one clock from activation; logo k (0-based) sits k palette
+-- steps ahead of the first, so the logos never share a color (palette
+-- permitting) and each new one starts a step ahead of the one it split from.
+local color_base, start_t = 0, 0
 
--- Current logo color as an ASS &HBBGGRR& value.
-local function logo_color()
+-- Logo k's current color as an ASS &HBBGGRR& value.
+local function logo_color(k)
     if #COLORS == 0 then return "FFFFFF" end
-    local a = COLORS[color_idx]
-    local b = COLORS[color_idx % #COLORS + 1]
-    local f = 0
-    if #COLORS > 1 then
-        local elapsed = mp.get_time() - color_t0
-        if elapsed >= FADE_SEC then
-            color_idx = color_idx % #COLORS + 1
-            color_t0 = mp.get_time()
-            a, b, elapsed = b, COLORS[color_idx % #COLORS + 1], 0
-        end
-        f = elapsed / FADE_SEC
-    end
+    local step = (mp.get_time() - start_t) / FADE_SEC
+    local n = math.floor(step)
+    local f = #COLORS > 1 and (step - n) or 0
+    local a = COLORS[(color_base + k + n) % #COLORS + 1]
+    local b = COLORS[(color_base + k + n + 1) % #COLORS + 1]
     local function mix(i) return math.floor(a[i] + (b[i] - a[i]) * f + 0.5) end
     return string.format("%02X%02X%02X", mix(3), mix(2), mix(1))
 end
@@ -83,8 +82,8 @@ end
 -- ─── state ───────────────────────────────────────────────────────────────────
 local ss_active   = false
 local paused_sec  = 0
-local x, y   = 20, 20
-local vx, vy = SPEED, SPEED
+-- Bouncing logos: { x, y, vx, vy }. COLOR style grows this to MAX_LOGOS.
+local logos = {}
 -- Set at activation: logo sized to 5% of OSD width (matching the QML overlay's
 -- sourceSize of root.sw * 0.05), drawing pre-scaled to pixels.
 local logo_w, logo_h = 0, 0
@@ -97,7 +96,7 @@ local activate, dismiss, anim_timer
 local overlay = mp.create_osd_overlay("ass-events")
 
 -- ─── draw full frame ─────────────────────────────────────────────────────────
-local function draw_frame(w, h, tx, ty)
+local function draw_frame(w, h)
     local a = assdraw.ass_new()
     -- Solid black background covering the entire OSD area
     a:new_event()
@@ -106,12 +105,14 @@ local function draw_frame(w, h, tx, ty)
         "{\\bord0\\shad0\\1c&H000000&\\1a&H00&\\p1}m 0 0 l %d 0 l %d %d l 0 %d{\\p0}",
         w, w, h, h
     ))
-    -- Bouncing logo on top
-    a:new_event()
-    a:append(string.format(
-        "{\\an7\\pos(%d,%d)\\bord0\\shad0\\1c&H%s&\\p1}%s{\\p0}",
-        math.floor(tx), math.floor(ty), logo_color(), logo_path
-    ))
+    -- Bouncing logos on top
+    for k, l in ipairs(logos) do
+        a:new_event()
+        a:append(string.format(
+            "{\\an7\\pos(%d,%d)\\bord0\\shad0\\1c&H%s&\\p1}%s{\\p0}",
+            math.floor(l.x), math.floor(l.y), logo_color(k - 1), logo_path
+        ))
+    end
     overlay.res_x = w
     overlay.res_y = h
     overlay.data  = a.text
@@ -147,20 +148,19 @@ activate = function()
     logo_h = LOGO_UNITS_H * scale
     logo_path = logo_drawing(scale)
 
-    x = math.floor(math.random() * math.max(1, ww - logo_w))
-    y = math.floor(math.random() * math.max(1, wh - logo_h))
-    vx = SPEED
-    vy = SPEED
-    if #COLORS > 0 then
-        color_idx = math.random(#COLORS)
-        color_t0 = mp.get_time()
-    end
+    logos = { {
+        x = math.floor(math.random() * math.max(1, ww - logo_w)),
+        y = math.floor(math.random() * math.max(1, wh - logo_h)),
+        vx = SPEED, vy = SPEED,
+    } }
+    start_t = mp.get_time()
+    if #COLORS > 0 then color_base = math.random(#COLORS) - 1 end
 
     for _, k in ipairs(DISMISS_KEYS) do
         mp.add_forced_key_binding(k, "ss-dismiss-" .. k, dismiss)
     end
 
-    draw_frame(ww, wh, x, y)
+    draw_frame(ww, wh)
     anim_timer:resume()
 end
 
@@ -198,25 +198,38 @@ anim_timer = mp.add_periodic_timer(0.016, function()
     local ww, wh = mp.get_osd_size()
     if ww == 0 or wh == 0 then return end
 
-    x = x + vx
-    y = y + vy
-
-    if x + logo_w > ww then
-        x = ww - logo_w
-        vx = -math.abs(vx)
-    elseif x < 0 then
-        x = 0
-        vx = math.abs(vx)
+    -- COLOR: the newest logo splits every SPLIT_SEC — the new one starts on
+    -- top of it heading the other way horizontally (as in Main.qml).
+    if #COLORS > 0 and #logos < MAX_LOGOS
+            and mp.get_time() - start_t >= SPLIT_SEC * #logos then
+        local p = logos[#logos]
+        logos[#logos + 1] = {
+            x = p.x, y = p.y, vx = -p.vx,
+            vy = p.vy * (0.8 + math.random() * 0.4),
+        }
     end
 
-    if y + logo_h > wh then
-        y = wh - logo_h
-        vy = -math.abs(vy)
-    elseif y < 0 then
-        y = 0
-        vy = math.abs(vy)
+    for _, l in ipairs(logos) do
+        l.x = l.x + l.vx
+        l.y = l.y + l.vy
+
+        if l.x + logo_w > ww then
+            l.x = ww - logo_w
+            l.vx = -math.abs(l.vx)
+        elseif l.x < 0 then
+            l.x = 0
+            l.vx = math.abs(l.vx)
+        end
+
+        if l.y + logo_h > wh then
+            l.y = wh - logo_h
+            l.vy = -math.abs(l.vy)
+        elseif l.y < 0 then
+            l.y = 0
+            l.vy = math.abs(l.vy)
+        end
     end
 
-    draw_frame(ww, wh, x, y)
+    draw_frame(ww, wh)
 end)
 anim_timer:kill()

@@ -355,15 +355,7 @@ Window {
             // synchronous reset from stealing the key from QML.
             if (idleTracker.active && idleTracker.enabled) {
                 if (!screenSaverActive) {
-                    var usableW = screenSaverOverlay.width - bounceLogo.width
-                    var usableH = screenSaverOverlay.height - bounceLogo.height
-                    bounceLogo.x = Math.random() * (usableW > 0 ? usableW : 1)
-                    bounceLogo.y = Math.random() * (usableH > 0 ? usableH : 1)
-                    bounceLogo.vx = (Math.random() > 0.5 ? 1 : -1) * (1 + Math.random() * 1.5)
-                    bounceLogo.vy = (Math.random() > 0.5 ? 1 : -1) * (1 + Math.random() * 1.5)
-                    logoTint.tints = root.screenSaverPalette()
-                    logoTint.tintIdx = Math.floor(Math.random() * logoTint.tints.length)
-                    logoTint.tint = logoTint.tints[logoTint.tintIdx]
+                    screenSaverOverlay.startLogos()
                     screenSaverActive = true
                     screenSaverOverlay.forceActiveFocus()
                 }
@@ -385,84 +377,143 @@ Window {
             color: "#000000"
         }
 
-        // Bouncing logo — classic DVD player screen saver
-        Image {
-            id: bounceLogo
-            source: "assets/images/logo.svg"
-            sourceSize.width: root.sw * 0.05
-            sourceSize.height: root.sw * 0.05
-            fillMode: Image.PreserveAspectFit
-            antialiasing: true
-            // COLOR style draws the logo through logoTint instead (hidden the
-            // same way AppBar hides its tinted icon; the bounce Timer and
-            // geometry keep working while it's invisible).
-            visible: !root.screenSaverColor
+        // Bouncing logos — classic DVD player screen saver. CLASSIC shows one
+        // white logo. COLOR starts with one and splits off another every
+        // splitMs (up to maxLogos), each fading through the theme text colors
+        // a step apart from the others.
+        Repeater {
+            id: logos
+            model: screenSaverOverlay.maxLogos
 
-            property real vx: 0
-            property real vy: 0
+            Item {
+                id: logo
+                visible: index < screenSaverOverlay.logoCount
+                width: logoImg.width
+                height: logoImg.height
 
-            // Physics tick at ~60 fps while the overlay is visible
-            Timer {
-                interval: 16
-                repeat: true
-                running: screenSaverActive
-                onTriggered: {
-                    bounceLogo.x += bounceLogo.vx
-                    bounceLogo.y += bounceLogo.vy
+                property real vx: 0
+                property real vy: 0
+                property int tintIdx: 0
+                property color tint: "#FFFFFF"
 
-                    if (bounceLogo.x + bounceLogo.width > screenSaverOverlay.width) {
-                        bounceLogo.x = screenSaverOverlay.width - bounceLogo.width
-                        bounceLogo.vx = -Math.abs(bounceLogo.vx)
-                    } else if (bounceLogo.x < 0) {
-                        bounceLogo.x = 0
-                        bounceLogo.vx = Math.abs(bounceLogo.vx)
-                    }
+                // Off while the saver is down (and for a logo not yet split
+                // off), so a logo's first color is set at once rather than
+                // fading in from whatever it showed last time.
+                Behavior on tint {
+                    enabled: screenSaverActive && logo.visible
+                    ColorAnimation { duration: screenSaverOverlay.fadeMs }
+                }
 
-                    if (bounceLogo.y + bounceLogo.height > screenSaverOverlay.height) {
-                        bounceLogo.y = screenSaverOverlay.height - bounceLogo.height
-                        bounceLogo.vy = -Math.abs(bounceLogo.vy)
-                    } else if (bounceLogo.y < 0) {
-                        bounceLogo.y = 0
-                        bounceLogo.vy = Math.abs(bounceLogo.vy)
-                    }
+                function setTint(i) {
+                    var n = screenSaverOverlay.tints.length
+                    tintIdx = ((i % n) + n) % n
+                    tint = screenSaverOverlay.tints[tintIdx]
+                }
+
+                // Source only: drawn through the effect below (hidden the
+                // same way AppBar hides its tinted icon).
+                Image {
+                    id: logoImg
+                    visible: false
+                    source: "assets/images/logo.svg"
+                    sourceSize.width: root.sw * 0.05
+                    sourceSize.height: root.sw * 0.05
+                    fillMode: Image.PreserveAspectFit
+                    antialiasing: true
+                }
+                MultiEffect {
+                    anchors.fill: logoImg
+                    source: logoImg
+                    colorization: root.screenSaverColor ? 1.0 : 0.0
+                    colorizationColor: logo.tint
                 }
             }
         }
 
-        // COLOR style: the same logo, colorized, fading from one theme text
-        // color to the next. The white Image above stays the layout/physics
-        // source.
-        MultiEffect {
-            id: logoTint
-            visible: root.screenSaverColor
-            x: bounceLogo.x
-            y: bounceLogo.y
-            width: bounceLogo.width
-            height: bounceLogo.height
-            source: bounceLogo
-            colorization: 1.0
-            colorizationColor: tint
+        property int maxLogos: 4
+        property int logoCount: 1
+        property int splitMs: 20000
+        property int fadeMs: 4000
+        property var tints: ["#FFFFFF"]
 
-            property var tints: ["#FFFFFF"]
-            property int tintIdx: 0
-            property color tint: "#FFFFFF"
-            readonly property int fadeMs: 4000
+        // Called on activation: one logo, random spot, direction and color.
+        function startLogos() {
+            tints = root.screenSaverPalette()
+            logoCount = 1
+            var l = logos.itemAt(0)
+            if (!l) return
+            var usableW = width - l.width
+            var usableH = height - l.height
+            l.x = Math.random() * (usableW > 0 ? usableW : 1)
+            l.y = Math.random() * (usableH > 0 ? usableH : 1)
+            l.vx = (Math.random() > 0.5 ? 1 : -1) * (1 + Math.random() * 1.5)
+            l.vy = (Math.random() > 0.5 ? 1 : -1) * (1 + Math.random() * 1.5)
+            l.setTint(Math.floor(Math.random() * tints.length))
+        }
 
-            // Off while the saver is down, so the first color is set at once
-            // on activation rather than fading in from the last session's.
-            Behavior on tint {
-                enabled: screenSaverActive
-                ColorAnimation { duration: logoTint.fadeMs }
+        // COLOR: the newest logo splits — the new one starts on top of it and
+        // heads off the other way horizontally, one color step ahead.
+        Timer {
+            interval: screenSaverOverlay.splitMs
+            repeat: true
+            running: screenSaverActive && root.screenSaverColor
+                     && screenSaverOverlay.logoCount < screenSaverOverlay.maxLogos
+            onTriggered: {
+                var o = screenSaverOverlay
+                var parentLogo = logos.itemAt(o.logoCount - 1)
+                var child = logos.itemAt(o.logoCount)
+                if (!parentLogo || !child) return
+                child.x = parentLogo.x
+                child.y = parentLogo.y
+                child.vx = -parentLogo.vx
+                child.vy = parentLogo.vy * (0.8 + Math.random() * 0.4)
+                child.setTint(parentLogo.tintIdx + 1)
+                o.logoCount = o.logoCount + 1
             }
+        }
 
-            Timer {
-                interval: logoTint.fadeMs
-                repeat: true
-                running: screenSaverActive && root.screenSaverColor
-                         && logoTint.tints.length > 1
-                onTriggered: {
-                    logoTint.tintIdx = (logoTint.tintIdx + 1) % logoTint.tints.length
-                    logoTint.tint = logoTint.tints[logoTint.tintIdx]
+        // COLOR: every logo steps to its next color; the Behavior fades it.
+        Timer {
+            interval: screenSaverOverlay.fadeMs
+            repeat: true
+            running: screenSaverActive && root.screenSaverColor
+                     && screenSaverOverlay.tints.length > 1
+            onTriggered: {
+                for (var i = 0; i < screenSaverOverlay.logoCount; i++) {
+                    var l = logos.itemAt(i)
+                    if (l) l.setTint(l.tintIdx + 1)
+                }
+            }
+        }
+
+        // Physics tick at ~60 fps while the overlay is visible
+        Timer {
+            interval: 16
+            repeat: true
+            running: screenSaverActive
+            onTriggered: {
+                var W = screenSaverOverlay.width, H = screenSaverOverlay.height
+                for (var i = 0; i < screenSaverOverlay.logoCount; i++) {
+                    var l = logos.itemAt(i)
+                    if (!l) continue
+                    l.x += l.vx
+                    l.y += l.vy
+
+                    if (l.x + l.width > W) {
+                        l.x = W - l.width
+                        l.vx = -Math.abs(l.vx)
+                    } else if (l.x < 0) {
+                        l.x = 0
+                        l.vx = Math.abs(l.vx)
+                    }
+
+                    if (l.y + l.height > H) {
+                        l.y = H - l.height
+                        l.vy = -Math.abs(l.vy)
+                    } else if (l.y < 0) {
+                        l.y = 0
+                        l.vy = Math.abs(l.vy)
+                    }
                 }
             }
         }
