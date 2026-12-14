@@ -59,8 +59,12 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   screen, Select applies it, and Back keeps your old theme.
 - **Blocky 240-MP look.** The tiles, buttons, on-screen keyboard and theme
   previews have square corners, and the pointer is a pixel-art arrow. The
-  icons this fork adds (TV Guide, RetroArch, 240p Test Suite) are drawn on a
-  pixel grid with stepped corners, like 240-MP's VHS tape logo.
+  icons with curves (TV Guide, RetroArch, 240p Test Suite, Jellyfin, Emby,
+  Plex, YouTube, Ambient Mode, NFC Reader) are redrawn on a pixel grid with
+  stepped corners, like 240-MP's VHS tape logo. `install-from-source.sh`
+  refreshes the RetroArch and 240p Test Suite tiles' copies in the user
+  scripts folder, so their icon and launcher updates arrive with a normal
+  update.
 - **Neon Blue theme:** black background with light-blue neon text, icons and
   borders.
 - **Settings > Interface** switches between **240-MWII** (pointer and tiles)

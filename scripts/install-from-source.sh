@@ -85,6 +85,19 @@ fi
 # CRT / HDMI switch: `240mp-display crt|hdmi|status` (see the script).
 sudo install -m 755 scripts/240mp-display /usr/local/bin/240mp-display
 
+# RetroArch / 240p Test Suite home tiles: setup-retroarch.sh copied their
+# launcher, description and icon into the user scripts folder, so refresh
+# those copies (only for tiles already set up) to pick up repo changes.
+USER_SCRIPTS="${DATA_ROOT:-${XDG_DATA_HOME:-$HOME/.local/share}/240-MP}/user_scripts"
+for tile in retroarch 240p-test-suite; do
+    if [ -f "$USER_SCRIPTS/$tile.sh" ]; then
+        for ext in sh txt svg; do
+            cp "scripts/retroarch/$tile.$ext" "$USER_SCRIPTS/$tile.$ext"
+        done
+        chmod +x "$USER_SCRIPTS/$tile.sh"
+    fi
+done
+
 if [ "$SERVICE_WAS_ACTIVE" = 1 ]; then
     restore_240mp_poweroff_hook
     echo "Starting the 240mp service..."

@@ -1,5 +1,6 @@
-<?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
-<svg width="100%" height="100%" viewBox="0 0 29 20" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xml:space="preserve" xmlns:serif="http://www.serif.com/" style="fill-rule:evenodd;clip-rule:evenodd;stroke-linejoin:round;stroke-miterlimit:2;">
-    <path d="M27.973,3.123C28.568,5.35 28.57,10 28.57,10C28.57,10 28.57,14.65 27.973,16.877C27.644,18.107 26.677,19.073 25.447,19.403C23.22,20 14.285,20 14.285,20C14.285,20 5.35,20 3.123,19.403C1.893,19.073 0.927,18.107 0.597,16.877C0,14.65 0,10 0,10C0,10 0,5.35 0.597,3.123C0.927,1.893 1.893,0.927 3.123,0.597C5.35,0 14.285,0 14.285,0C14.285,0 23.22,0 25.447,0.597C26.677,0.927 27.644,1.893 27.973,3.123ZM11.425,14.285L18.848,10L11.425,5.715L11.425,14.285Z" style="fill:white;"/>
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Play button: stepped rounded rectangle with a play-triangle hole, drawn on a pixel grid to match 240-MP's blocky icons.
+     Single colour (the app recolours it). -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 22 16" width="88px" height="64px">
+  <path fill="#ffffff" d="M 2 0 L 20 0 L 20 1 L 2 1 Z M 1 1 L 21 1 L 21 2 L 1 2 Z M 0 2 L 22 2 L 22 3 L 0 3 Z M 0 3 L 22 3 L 22 4 L 0 4 Z M 0 4 L 8 4 L 8 5 L 0 5 Z M 10 4 L 22 4 L 22 5 L 10 5 Z M 0 5 L 8 5 L 8 6 L 0 6 Z M 12 5 L 22 5 L 22 6 L 12 6 Z M 0 6 L 8 6 L 8 7 L 0 7 Z M 14 6 L 22 6 L 22 7 L 14 7 Z M 0 7 L 8 7 L 8 8 L 0 8 Z M 16 7 L 22 7 L 22 8 L 16 8 Z M 0 8 L 8 8 L 8 9 L 0 9 Z M 16 8 L 22 8 L 22 9 L 16 9 Z M 0 9 L 8 9 L 8 10 L 0 10 Z M 14 9 L 22 9 L 22 10 L 14 10 Z M 0 10 L 8 10 L 8 11 L 0 11 Z M 12 10 L 22 10 L 22 11 L 12 11 Z M 0 11 L 8 11 L 8 12 L 0 12 Z M 10 11 L 22 11 L 22 12 L 10 12 Z M 0 12 L 22 12 L 22 13 L 0 13 Z M 0 13 L 22 13 L 22 14 L 0 14 Z M 1 14 L 21 14 L 21 15 L 1 15 Z M 2 15 L 20 15 L 20 16 L 2 16 Z"/>
 </svg>
