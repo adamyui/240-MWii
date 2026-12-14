@@ -187,8 +187,10 @@ FocusScope {
         title: "Settings"
         subtitle: sourcesRoot.mode === "channels" ? "TV GUIDE SOURCES"
                 : sourcesRoot.mode === "channel" ? "SOURCES / " + sourcesRoot.channelName.toUpperCase()
-                : (sourcesRoot.addingBumpers ? "BUMPERS" : "JELLYFIN") + (sourcesRoot.crumbs.length > 0
-                                ? " / " + sourcesRoot.crumbs[sourcesRoot.crumbs.length - 1].name.toUpperCase() : "")
+                // Browsing Jellyfin: name the channel being added to (the
+                // "+ ADD “folder”" row already names the current folder).
+                : sourcesRoot.channelName.toUpperCase()
+                  + (sourcesRoot.addingBumpers ? " / ADD BUMPERS" : " / ADD SOURCE")
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.topMargin: root.sh * 0.125
