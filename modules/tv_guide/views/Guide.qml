@@ -161,9 +161,34 @@ FocusScope {
     // time can have the sound card.
     Component.onDestruction: tvGuideBackend.stopMusic()
 
+    // Guide music: a short note on screen for a new song / volume change
+    // (only when the re-roll prompt isn't up).
+    function musicNote(text, ms) {
+        if (rerollArmed) return
+        banner = text
+        bannerTimer.interval = ms
+        bannerTimer.restart()
+    }
+    function musicVolume(delta) {
+        musicNote("MUSIC VOLUME " + tvGuideBackend.musicVolumeStep(delta), 1500)
+    }
+    // Remote volume / next / previous keys and LT / RT arrive as mpv keys
+    // (no video is playing here, so they're the music's).
+    Connections {
+        target: inputManager
+        ignoreUnknownSignals: true
+        function onMpvKeyRequested(key) {
+            if (key === "VOLUME_UP") guideRoot.musicVolume(5)
+            else if (key === "VOLUME_DOWN") guideRoot.musicVolume(-5)
+            else if (key === "NEXT") tvGuideBackend.musicSkip(1)
+            else if (key === "PREV") tvGuideBackend.musicSkip(-1)
+        }
+    }
+
     Connections {
         target: tvGuideBackend
         function onReadyChanged() { if (tvGuideBackend.ready) guideRoot.onGuideReady() }
+        function onMusicTitleChanged(title) { guideRoot.musicNote("NOW PLAYING: " + title, 4000) }
         function onScanProgress(done, total) {
             guideRoot.scanText = "READING VIDEO LENGTHS " + done + " / " + total
         }
@@ -230,6 +255,12 @@ FocusScope {
     Keys.onLeftPressed:  shiftTime(-1)
     Keys.onRightPressed: shiftTime(1)
     Keys.onPressed: function(event) {
+        // RB / LB (and a remote's CH+ / CH-): next / previous guide-music song.
+        if (event.key === Qt.Key_ChannelUp || event.key === Qt.Key_ChannelDown) {
+            if (!event.isAutoRepeat) tvGuideBackend.musicSkip(event.key === Qt.Key_ChannelUp ? 1 : -1)
+            event.accepted = true
+            return
+        }
         if (event.key === Qt.Key_Menu || event.key === Qt.Key_M) {
             if (!event.isAutoRepeat) rerollPressed()
             event.accepted = true

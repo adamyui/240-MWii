@@ -2,6 +2,7 @@
 #include "../../util/MpvLocator.h"
 #include "../../util/YtDlpLocator.h"
 
+#include <QCollator>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -11,6 +12,7 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QLocalSocket>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -169,8 +171,13 @@ void TvGuideBackend::start() {
             if (fi.fileName().startsWith(QLatin1Char('.'))) continue;
             if (kVideoExts.contains(fi.suffix().toLower())) files << p;
         }
-        std::sort(files.begin(), files.end(), [](const QString &a, const QString &b) {
-            return QString::compare(a, b, Qt::CaseInsensitive) < 0;
+        // Natural order ("Episode 9" before "Episode 10"): a show's episodes
+        // air in this order.
+        QCollator collator;
+        collator.setNumericMode(true);
+        collator.setCaseSensitivity(Qt::CaseInsensitive);
+        std::sort(files.begin(), files.end(), [&collator](const QString &a, const QString &b) {
+            return collator.compare(a, b) < 0;
         });
 
         Channel ch;
@@ -388,11 +395,33 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
         seed += QLatin1Char('|') + m_rerollSeed;
     QRandomGenerator rng(stableSeed(seed));
 
-    // Shuffle-bags: every video (and every bumper) plays once before any
-    // repeats. Videos set aside while filling a shorts block, or near
+    // Programs: shows are picked at random (a show with more episodes comes up
+    // more often: one ticket per episode in a shuffle-bag), never the same
+    // show twice in a row, and each show plays its episodes in order, from a
+    // random one each day, so a show that comes back later in the day carries
+    // on with the next episode. Bumpers: a shuffle-bag, each plays once before
+    // any repeats. Videos set aside while filling a shorts block, or near
     // midnight, wait in `deferred` and air next.
-    QVector<int> bag, deferred, fillBag;
-    int bagPos = 0, fillPos = 0, last = -1, lastFill = -1;
+    QVector<int> bag, deferred, fillBag;     // bag: show tickets
+    int bagPos = 0, fillPos = 0, lastFill = -1, lastShow = -1;
+    QHash<int, int> showOf, posInShow;       // video → its show, its place in it
+    QVector<QVector<int>> episodes;          // show → its videos, in order
+    {
+        QHash<QString, int> showIndex;
+        for (int i : pool) {
+            const QString key = m_videos[i].show;
+            auto it = showIndex.constFind(key);
+            const int s = it != showIndex.constEnd() ? it.value() : int(episodes.size());
+            if (s == episodes.size()) { showIndex.insert(key, s); episodes.append(QVector<int>()); }
+            showOf.insert(i, s);
+            posInShow.insert(i, int(episodes[s].size()));
+            episodes[s] << i;
+        }
+    }
+    QVector<int> nextEp(episodes.size());   // show → index of its next episode
+    for (int s = 0; s < episodes.size(); ++s)
+        nextEp[s] = int(rng.bounded(quint32(episodes[s].size())));
+    const bool oneShow = episodes.size() <= 1;
     qint64 minShort = 0;
     for (int i : pool)
         if (m_videos[i].durMs < kShortMs && (minShort == 0 || m_videos[i].durMs < minShort))
@@ -405,12 +434,46 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
         if (b.size() > 1 && b[0] == avoidFirst) std::swap(b[0], b[1]);   // no back-to-back repeat
         return b;
     };
+    // A show's set-aside episode, if it has one waiting in `deferred`.
+    auto deferredOf = [&](int s) -> int {
+        for (int k = 0; k < deferred.size(); ++k)
+            if (showOf.value(deferred[k]) == s) return k;
+        return -1;
+    };
+    // The next show from the bag (not the one just aired), as its next
+    // episode. An episode only counts as aired once aired() is called, so one
+    // set aside (deferred) is offered again rather than skipped.
     auto fresh = [&]() -> int {
-        if (bagPos >= bag.size()) { bag = shuffled(pool, last); bagPos = 0; }
-        return bag[bagPos++];
+        for (int round = 0; round < 2; ++round) {
+            if (bagPos >= bag.size()) {
+                QVector<int> tickets;
+                for (int s = 0; s < episodes.size(); ++s)
+                    for (int e = 0; e < episodes[s].size(); ++e) tickets << s;
+                bag = shuffled(tickets, lastShow);
+                bagPos = 0;
+            }
+            for (int j = bagPos; j < bag.size(); ++j) {
+                const int s = bag[j];
+                if (s == lastShow && !oneShow) continue;
+                std::swap(bag[bagPos], bag[j]);
+                ++bagPos;
+                const int k = deferredOf(s);
+                return k >= 0 ? deferred.takeAt(k) : episodes[s][nextEp[s]];
+            }
+            bagPos = int(bag.size());        // only the last show's tickets left: new bag
+        }
+        const int s = bag.isEmpty() ? 0 : bag[0];
+        return episodes[s][nextEp[s]];
     };
     auto next = [&]() -> int {
-        return deferred.isEmpty() ? fresh() : deferred.takeFirst();
+        for (int k = 0; k < deferred.size(); ++k)
+            if (oneShow || showOf.value(deferred[k]) != lastShow) return deferred.takeAt(k);
+        return fresh();
+    };
+    auto aired = [&](int v) {
+        const int s = showOf.value(v);
+        nextEp[s] = (posInShow.value(v) + 1) % int(episodes[s].size());
+        lastShow = s;
     };
     // A program's slot: up to the next half-hour mark, or cable-style its
     // length plus about a quarter for ads, rounded up to 5 minutes.
@@ -474,7 +537,7 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
             }
             if (v < 0) { fill(t, dayEnd, group++, false); break; }
         }
-        last = v;
+        aired(v);
         const int g = group++;
         const qint64 dur = m_videos[v].durMs;
 
@@ -491,7 +554,8 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
                 int w = -1;
                 for (int k = 0; k < deferred.size(); ++k) {
                     const qint64 kd = m_videos[deferred[k]].durMs;
-                    if (kd < kShortMs && cur + kd <= blockEnd) { w = deferred.takeAt(k); break; }
+                    if (kd < kShortMs && cur + kd <= blockEnd
+                        && (oneShow || showOf.value(deferred[k]) != lastShow)) { w = deferred.takeAt(k); break; }
                 }
                 if (w < 0) {
                     w = fresh();
@@ -501,7 +565,7 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
                 const qint64 wd = m_videos[w].durMs;
                 out.append(Airing{ cur, cur + wd, cur + wd, w, g, false, true });
                 cur += wd;
-                last = w;
+                aired(w);
             }
             fill(cur, blockEnd, g, true);
             t = blockEnd;
@@ -1129,7 +1193,8 @@ void TvGuideBackend::startRemote() {
             q.addQueryItem("Recursive", "true");
             q.addQueryItem("IncludeItemTypes", "Episode,Movie,Video,MusicVideo");
             q.addQueryItem("IsMissing", "false");
-            q.addQueryItem("SortBy", "SortName");
+            // Episodes in airing order (season, then episode); others by name.
+            q.addQueryItem("SortBy", "SeriesSortName,ParentIndexNumber,IndexNumber,SortName");
         }
         q.addQueryItem("EnableImages", "false");
         q.addQueryItem("EnableUserData", "false");
@@ -1436,16 +1501,10 @@ void TvGuideBackend::playMusic(const QStringList &files, const QStringList &yout
     }
     QStringList args{ "--no-video", "--loop-playlist=inf", "--no-terminal", "--really-quiet",
                       "--prefetch-playlist=yes", "--ytdl-format=bestaudio/best" };
-    // Same loudness as the TV Guide player (its saved volume, set with the
-    // remote's volume keys / LT RT while watching).
-    {
-        QFile f(m_dataRoot + "/config.json");
-        if (f.open(QIODevice::ReadOnly)) {
-            const QJsonValue v = QJsonDocument::fromJson(f.readAll()).object()["app"].toObject()["player_volume"];
-            const int vol = v.isString() ? v.toString().toInt() : v.toInt(-1);
-            if (vol >= 0 && vol <= 130) args << QStringLiteral("--volume=") + QString::number(vol);
-        }
-    }
+    args << QStringLiteral("--volume=") + QString::number(musicVolume());
+    // IPC for volume / skip / song titles while it plays.
+    const QString sock = QDir::tempPath() + QStringLiteral("/240mp-guide-music.sock");
+    args << QStringLiteral("--input-ipc-server=") + sock;
     const QString ytdlp = youtube.isEmpty() ? QString() : ytdlp::locate(m_dataRoot);
     if (!ytdlp.isEmpty() && !ytdlp.contains(QLatin1Char(',')))
         args << QStringLiteral("--script-opts=ytdl_hook-ytdl_path=") + ytdlp;
@@ -1453,12 +1512,19 @@ void TvGuideBackend::playMusic(const QStringList &files, const QStringList &yout
     args << entries;
     m_music = new QProcess(this);
     m_music->start(bin, args);
+    connectMusicIpc(m_musicSerial, 0);
     qInfo("[TvGuide] guide music: %lld file(s), %lld YouTube song(s)",
           static_cast<long long>(files.size()), static_cast<long long>(youtube.size()));
 }
 
 void TvGuideBackend::stopMusic() {
     ++m_musicSerial;
+    if (m_musicIpc) {
+        m_musicIpc->disconnect(this);
+        m_musicIpc->abort();
+        m_musicIpc->deleteLater();
+        m_musicIpc = nullptr;
+    }
     if (m_musicList) {
         m_musicList->disconnect(this);
         m_musicList->kill();
@@ -1475,4 +1541,76 @@ void TvGuideBackend::stopMusic() {
     }
     m_music->deleteLater();
     m_music = nullptr;
+}
+
+// Guide music volume: its own, saved in tv_guide_music_volume.txt. Until it's
+// first changed, the TV Guide player's saved volume (else 100).
+int TvGuideBackend::musicVolume() {
+    if (m_musicVolume >= 0) return m_musicVolume;
+    m_musicVolume = 100;
+    QFile own(m_dataRoot + "/tv_guide_music_volume.txt");
+    bool ok = false;
+    if (own.open(QIODevice::ReadOnly)) {
+        const int v = QString::fromUtf8(own.readAll()).trimmed().toInt(&ok);
+        if (ok) m_musicVolume = std::clamp(v, 0, 100);
+    }
+    if (!ok) {
+        QFile f(m_dataRoot + "/config.json");
+        if (f.open(QIODevice::ReadOnly)) {
+            const QJsonValue v = QJsonDocument::fromJson(f.readAll()).object()["app"].toObject()["player_volume"];
+            const int pv = v.isString() ? v.toString().toInt(&ok) : v.toInt(-1);
+            if ((v.isString() ? ok : pv >= 0)) m_musicVolume = std::clamp(pv, 0, 100);
+        }
+    }
+    return m_musicVolume;
+}
+
+int TvGuideBackend::musicVolumeStep(int delta) {
+    m_musicVolume = std::clamp(musicVolume() + delta, 0, 100);
+    QFile f(m_dataRoot + "/tv_guide_music_volume.txt");
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        f.write(QByteArray::number(m_musicVolume));
+    musicCommand(QJsonArray{ "set_property", "volume", m_musicVolume });
+    return m_musicVolume;
+}
+
+void TvGuideBackend::musicSkip(int direction) {
+    musicCommand(QJsonArray{ direction < 0 ? "playlist-prev" : "playlist-next", "force" });
+}
+
+void TvGuideBackend::musicCommand(const QJsonArray &command) {
+    if (!m_musicIpc || m_musicIpc->state() != QLocalSocket::ConnectedState) return;
+    m_musicIpc->write(QJsonDocument(QJsonObject{ { "command", command } }).toJson(QJsonDocument::Compact) + '\n');
+    m_musicIpc->flush();
+}
+
+// mpv makes its socket a moment after it starts: try for a few seconds.
+void TvGuideBackend::connectMusicIpc(int serial, int attempt) {
+    if (serial != m_musicSerial || !m_music || m_music->state() == QProcess::NotRunning) return;
+    if (!m_musicIpc) {
+        m_musicIpc = new QLocalSocket(this);
+        connect(m_musicIpc, &QLocalSocket::connected, this, [this]() {
+            musicCommand(QJsonArray{ "observe_property", 1, "media-title" });
+        });
+        connect(m_musicIpc, &QLocalSocket::readyRead, this, [this]() {
+            while (m_musicIpc && m_musicIpc->canReadLine()) {
+                const QJsonObject o = QJsonDocument::fromJson(m_musicIpc->readLine()).object();
+                if (o["event"].toString() != QLatin1String("property-change")
+                    || o["name"].toString() != QLatin1String("media-title"))
+                    continue;
+                const QString title = o["data"].toString().trimmed();
+                // A YouTube song shows its link until yt-dlp has its title.
+                if (title.isEmpty() || title.startsWith(QLatin1String("watch?v="))
+                    || title.contains(QLatin1String("youtube.com/")))
+                    continue;
+                emit musicTitleChanged(title);
+            }
+        });
+    }
+    if (m_musicIpc->state() == QLocalSocket::ConnectedState) return;
+    m_musicIpc->abort();
+    m_musicIpc->connectToServer(QDir::tempPath() + QStringLiteral("/240mp-guide-music.sock"));
+    if (m_musicIpc->waitForConnected(50)) return;
+    if (attempt < 40)
+        QTimer::singleShot(150, this, [this, serial, attempt]() { connectMusicIpc(serial, attempt + 1); });
 }

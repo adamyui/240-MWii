@@ -378,8 +378,16 @@ By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
 ### How the schedule works
 
 - **Random per day.** Each channel gets a shuffled schedule from midnight.
-  It's the same if you restart, and different every day. Every video plays
-  once before any repeats.
+  It's the same if you restart, and different every day. Shows are picked
+  at random (a show with more episodes comes up more often), and the same
+  show never airs twice in a row (a channel with only one show is the
+  exception).
+- **Episodes in order.** Each show starts the day at a random episode;
+  when it comes back later that day, it plays the next one (S01E04, then
+  S01E05…), wrapping round at the end. On the SSD, episodes go by file
+  name in natural order ("Episode 9" before "Episode 10"; folders like
+  `Season 1/` sort first); Jellyfin series go by season and episode
+  number, playlists in playlist order.
 - **Bumpers:** put them in a `bumpers` folder inside each channel (for
   example `Toonami/bumpers/`). They are never scheduled as programs; they
   fill the time between programs in random order.
@@ -451,7 +459,7 @@ By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
 - **Up / Down** highlights a channel (scrolling pauses for a moment).
   **Select** or a click watches it.
 - **Left / Right** looks ahead in the grid, half an hour per press, up to
-  24 hours (RB / LB do the same). The clock cell shows which day you're
+  24 hours. The clock cell shows which day you're
   looking at; Left back to the start returns to now.
 - **Re-roll:** press **Move** (X / Y on a controller, M on a keyboard),
   then again within 4 seconds, to deal every channel a new random
@@ -527,8 +535,17 @@ The guide lists the songs behind the links the first time it opens (a few
 seconds, using yt-dlp, the same as the YouTube module) and mixes them with
 the local files. Each YouTube song takes a moment to start, and needs the
 internet. The links must be public or unlisted (yt-dlp isn't signed in, so
-private playlists and Liked Music don't work). Music plays at the TV Guide
-player's volume.
+private playlists and Liked Music don't work).
+
+**While the guide is on screen:**
+
+- **Volume:** the remote's volume keys, or **LT / RT** on a controller (in
+  steps of 5). The guide music keeps its own volume (saved), separate from
+  the videos'; until you first change it, it matches the TV Guide player's.
+- **Skip:** **RB** next song, **LB** previous (or a remote's CH+ / CH-,
+  next / previous keys).
+- Each new song shows **NOW PLAYING: …** for a few seconds; a volume change
+  shows **MUSIC VOLUME nn**.
 
 ## VCR Display (front-panel OLED)
 

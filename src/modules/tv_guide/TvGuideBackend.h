@@ -11,6 +11,7 @@
 #include <QVariantMap>
 #include <QVector>
 
+class QLocalSocket;
 class QProcess;
 class QNetworkAccessManager;
 class QNetworkRequest;
@@ -91,6 +92,10 @@ public:
     // files, .m3u playlists, and YouTube / YouTube Music links in any .txt file.
     Q_INVOKABLE void startMusic();
     Q_INVOKABLE void stopMusic();
+    // Guide music volume (0–100, saved), changed by delta; returns the new one.
+    Q_INVOKABLE int musicVolumeStep(int delta);
+    // Next (+1) / previous (-1) song.
+    Q_INVOKABLE void musicSkip(int direction);
 
     // Grab a frame of what's airing right now (ffmpeg) → previewReady.
     Q_INVOKABLE void requestPreview(int channel);
@@ -128,6 +133,8 @@ signals:
     void sourcesChanged();
     void jellyfinBrowseReady(const QString &parentId, const QVariantList &items);
     void jellyfinBrowseFailed(const QString &parentId, const QString &message);
+    // A new guide-music song started (its title).
+    void musicTitleChanged(const QString &title);
 
 private:
     struct Video {
@@ -241,6 +248,11 @@ private:
     bool moduleToggle(const char *key, bool def) const;
     void playMusic(const QStringList &files, const QStringList &youtube);
     QProcess *m_music = nullptr;           // mpv, audio only
+    QLocalSocket *m_musicIpc = nullptr;    // its IPC socket: volume, skip, titles
+    int m_musicVolume = -1;                // -1 until loaded
+    int musicVolume();
+    void connectMusicIpc(int serial, int attempt);
+    void musicCommand(const QJsonArray &command);
     QProcess *m_musicList = nullptr;       // yt-dlp listing the YouTube links
     int m_musicSerial = 0;                 // bumped by stopMusic: stale listings are dropped
     QStringList m_ytLinks;                 // the links m_ytTracks was listed from
