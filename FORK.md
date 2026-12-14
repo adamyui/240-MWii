@@ -84,11 +84,11 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   volume bar shows while it changes. The volume carries over to the next
   video (each TV Guide program is a new one) and across restarts.
 - **Color screen saver.** *Settings > Screen Saver Style* picks **CLASSIC**
-  (the white VHS tape logo bouncing around) or **COLOR**: the same bouncing
-  tape, slowly fading from one theme's text color to the next (white, Terminal
-  green, Amber, Neon Blue, SMPTE grey and any custom theme's), about 4 seconds
-  per fade. Every 20 seconds the newest tape splits in two (the copy heads off
-  the other way), up to 4 tapes, each a color step apart from the others.
+  (the white VHS tape logo bouncing around) or **COLOR**: bouncing logos that
+  are each, at random, the VHS tape or the TV Guide TV, and switch to the next
+  theme text color (white, Terminal green, Amber, Neon Blue, SMPTE grey and any
+  custom theme's) every time they hit an edge of the screen. Every 20 seconds
+  the newest logo splits in two (the copy heads off the other way), up to 4.
   T-120's black text is skipped, since it wouldn't show on the black screen.
   It applies to both the menu screen saver and the paused-video one.
 

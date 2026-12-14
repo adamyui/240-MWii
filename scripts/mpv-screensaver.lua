@@ -15,9 +15,9 @@ local SPEED = 2
 
 -- Screen Saver Style COLOR: '/'-separated RRGGBB list (every theme's text
 -- color, from MpvController::screensaverColors). Empty = classic white logo.
--- Like Main.qml: each logo fades from one color to the next over FADE_SEC,
--- and another logo splits off every SPLIT_SEC, up to MAX_LOGOS.
-local FADE_SEC = 4.0
+-- Like Main.qml: another logo splits off every SPLIT_SEC, up to MAX_LOGOS;
+-- each is randomly the tape or the TV Guide TV, and jumps to the next color
+-- whenever it hits an edge.
 local SPLIT_SEC = 20.0
 local MAX_LOGOS = 4
 local COLORS = {}
@@ -30,21 +30,13 @@ for hex in string.gmatch(mp.get_opt("screensaver_colors") or "", "[^/]+") do
         }
     end
 end
--- Colors run on one clock from activation; logo k (0-based) sits k palette
--- steps ahead of the first, so the logos never share a color (palette
--- permitting) and each new one starts a step ahead of the one it split from.
-local color_base, start_t = 0, 0
+local start_t = 0   -- activation time, for the splits
 
--- Logo k's current color as an ASS &HBBGGRR& value.
-local function logo_color(k)
+-- A logo's color (its palette index ci) as an ASS &HBBGGRR& value.
+local function logo_color(l)
     if #COLORS == 0 then return "FFFFFF" end
-    local step = (mp.get_time() - start_t) / FADE_SEC
-    local n = math.floor(step)
-    local f = #COLORS > 1 and (step - n) or 0
-    local a = COLORS[(color_base + k + n) % #COLORS + 1]
-    local b = COLORS[(color_base + k + n + 1) % #COLORS + 1]
-    local function mix(i) return math.floor(a[i] + (b[i] - a[i]) * f + 0.5) end
-    return string.format("%02X%02X%02X", mix(3), mix(2), mix(1))
+    local c = COLORS[l.ci]
+    return string.format("%02X%02X%02X", c[3], c[2], c[1])
 end
 
 -- ─── logo ─────────────────────────────────────────────────────────────────────
@@ -67,10 +59,31 @@ local LOGO_SUBPATHS = {
       29,15.535, 28,15.535, 28,14.536, 27,14.536 },
 }
 
+-- Vector copy of modules/tv_guide/assets/images/logo.svg (22x20 units): body
+-- and solid parts wind one way, the holes (screen, knobs, grille) the other.
+local TV_UNITS_W, TV_UNITS_H = 22, 20
+local TV_SUBPATHS = {
+    { 1,4, 21,4, 21,5, 22,5, 22,17, 21,17, 21,18, 1,18, 1,17, 0,17, 0,5, 1,5 },
+    { 3,7, 2,7, 2,15, 3,15, 3,16, 15,16, 15,15, 16,15, 16,7, 15,7, 15,6, 3,6 },
+    { 18,9, 20,9, 20,7, 18,7 },
+    { 18,12, 20,12, 20,10, 18,10 },
+    { 17,15, 21,15, 21,14, 17,14 },
+    { 17,17, 21,17, 21,16, 17,16 },
+    { 7,0, 8,0, 8,1, 7,1 },
+    { 8,1, 9,1, 9,2, 8,2 },
+    { 9,2, 10,2, 10,3, 9,3 },
+    { 10,3, 12,3, 12,4, 10,4 },
+    { 14,0, 15,0, 15,1, 14,1 },
+    { 13,1, 14,1, 14,2, 13,2 },
+    { 12,2, 13,2, 13,3, 12,3 },
+    { 3,18, 6,18, 6,20, 3,20 },
+    { 16,18, 19,18, 19,20, 16,20 },
+}
+
 -- Build the ASS drawing string at a pixel scale, origin 0,0 (\pos moves it)
-local function logo_drawing(scale)
+local function logo_drawing(subpaths, scale)
     local parts = {}
-    for _, sp in ipairs(LOGO_SUBPATHS) do
+    for _, sp in ipairs(subpaths) do
         for i = 1, #sp, 2 do
             parts[#parts + 1] = string.format("%s%.1f %.1f",
                 i == 1 and "m " or "l ", sp[i] * scale, sp[i + 1] * scale)
@@ -82,12 +95,17 @@ end
 -- ─── state ───────────────────────────────────────────────────────────────────
 local ss_active   = false
 local paused_sec  = 0
--- Bouncing logos: { x, y, vx, vy }. COLOR style grows this to MAX_LOGOS.
+-- Bouncing logos: { x, y, vx, vy, kind, ci }. COLOR style grows this to
+-- MAX_LOGOS; kind is "tape" or "tv", ci the palette index.
 local logos = {}
--- Set at activation: logo sized to 5% of OSD width (matching the QML overlay's
--- sourceSize of root.sw * 0.05), drawing pre-scaled to pixels.
-local logo_w, logo_h = 0, 0
-local logo_path = ""
+-- Set at activation, per kind: { w, h, path }, the drawing pre-scaled to
+-- pixels (tape 10% of the OSD width, the near-square TV 8%).
+local shapes = {}
+
+local function random_kind()
+    if #COLORS > 0 and math.random() < 0.5 then return "tv" end
+    return "tape"
+end
 
 -- ─── forward declarations ─────────────────────────────────────────────────────
 local activate, dismiss, anim_timer
@@ -106,11 +124,11 @@ local function draw_frame(w, h)
         w, w, h, h
     ))
     -- Bouncing logos on top
-    for k, l in ipairs(logos) do
+    for _, l in ipairs(logos) do
         a:new_event()
         a:append(string.format(
             "{\\an7\\pos(%d,%d)\\bord0\\shad0\\1c&H%s&\\p1}%s{\\p0}",
-            math.floor(l.x), math.floor(l.y), logo_color(k - 1), logo_path
+            math.floor(l.x), math.floor(l.y), logo_color(l), shapes[l.kind].path
         ))
     end
     overlay.res_x = w
@@ -143,18 +161,21 @@ activate = function()
     if ww == 0 then ww = 640 end
     if wh == 0 then wh = 480 end
 
-    local scale = (ww * 0.1) / LOGO_UNITS_W
-    logo_w = LOGO_UNITS_W * scale
-    logo_h = LOGO_UNITS_H * scale
-    logo_path = logo_drawing(scale)
+    local ts = (ww * 0.1) / LOGO_UNITS_W
+    shapes.tape = { w = LOGO_UNITS_W * ts, h = LOGO_UNITS_H * ts,
+                    path = logo_drawing(LOGO_SUBPATHS, ts) }
+    local vs = (ww * 0.08) / TV_UNITS_W
+    shapes.tv = { w = TV_UNITS_W * vs, h = TV_UNITS_H * vs,
+                  path = logo_drawing(TV_SUBPATHS, vs) }
 
+    local kind = random_kind()
     logos = { {
-        x = math.floor(math.random() * math.max(1, ww - logo_w)),
-        y = math.floor(math.random() * math.max(1, wh - logo_h)),
-        vx = SPEED, vy = SPEED,
+        x = math.floor(math.random() * math.max(1, ww - shapes[kind].w)),
+        y = math.floor(math.random() * math.max(1, wh - shapes[kind].h)),
+        vx = SPEED, vy = SPEED, kind = kind,
+        ci = #COLORS > 0 and math.random(#COLORS) or 1,
     } }
     start_t = mp.get_time()
-    if #COLORS > 0 then color_base = math.random(#COLORS) - 1 end
 
     for _, k in ipairs(DISMISS_KEYS) do
         mp.add_forced_key_binding(k, "ss-dismiss-" .. k, dismiss)
@@ -206,28 +227,38 @@ anim_timer = mp.add_periodic_timer(0.016, function()
         logos[#logos + 1] = {
             x = p.x, y = p.y, vx = -p.vx,
             vy = p.vy * (0.8 + math.random() * 0.4),
+            kind = random_kind(), ci = p.ci % #COLORS + 1,
         }
     end
 
     for _, l in ipairs(logos) do
+        local lw, lh = shapes[l.kind].w, shapes[l.kind].h
+        local hit = false
         l.x = l.x + l.vx
         l.y = l.y + l.vy
 
-        if l.x + logo_w > ww then
-            l.x = ww - logo_w
+        if l.x + lw > ww then
+            l.x = ww - lw
             l.vx = -math.abs(l.vx)
+            hit = true
         elseif l.x < 0 then
             l.x = 0
             l.vx = math.abs(l.vx)
+            hit = true
         end
 
-        if l.y + logo_h > wh then
-            l.y = wh - logo_h
+        if l.y + lh > wh then
+            l.y = wh - lh
             l.vy = -math.abs(l.vy)
+            hit = true
         elseif l.y < 0 then
             l.y = 0
             l.vy = math.abs(l.vy)
+            hit = true
         end
+
+        -- COLOR: next color on every bounce (a corner hit counts once).
+        if hit and #COLORS > 0 then l.ci = l.ci % #COLORS + 1 end
     end
 
     draw_frame(ww, wh)

@@ -378,9 +378,9 @@ Window {
         }
 
         // Bouncing logos — classic DVD player screen saver. CLASSIC shows one
-        // white logo. COLOR starts with one and splits off another every
-        // splitMs (up to maxLogos), each fading through the theme text colors
-        // a step apart from the others.
+        // white tape logo. COLOR starts with one and splits off another every
+        // splitMs (up to maxLogos); each is randomly the tape or the TV Guide
+        // TV, and jumps to the next theme text color whenever it hits an edge.
         Repeater {
             id: logos
             model: screenSaverOverlay.maxLogos
@@ -395,14 +395,7 @@ Window {
                 property real vy: 0
                 property int tintIdx: 0
                 property color tint: "#FFFFFF"
-
-                // Off while the saver is down (and for a logo not yet split
-                // off), so a logo's first color is set at once rather than
-                // fading in from whatever it showed last time.
-                Behavior on tint {
-                    enabled: screenSaverActive && logo.visible
-                    ColorAnimation { duration: screenSaverOverlay.fadeMs }
-                }
+                property bool tv: false     // TV Guide TV instead of the tape
 
                 function setTint(i) {
                     var n = screenSaverOverlay.tints.length
@@ -415,9 +408,12 @@ Window {
                 Image {
                     id: logoImg
                     visible: false
-                    source: "assets/images/logo.svg"
-                    sourceSize.width: root.sw * 0.05
-                    sourceSize.height: root.sw * 0.05
+                    source: logo.tv ? "modules/tv_guide/assets/images/logo.svg"
+                                    : "assets/images/logo.svg"
+                    // The TV is nearly square, so a smaller box keeps it
+                    // about the tape's size on screen.
+                    sourceSize.width: root.sw * (logo.tv ? 0.04 : 0.05)
+                    sourceSize.height: root.sw * (logo.tv ? 0.04 : 0.05)
                     fillMode: Image.PreserveAspectFit
                     antialiasing: true
                 }
@@ -433,15 +429,16 @@ Window {
         property int maxLogos: 4
         property int logoCount: 1
         property int splitMs: 20000
-        property int fadeMs: 4000
         property var tints: ["#FFFFFF"]
 
-        // Called on activation: one logo, random spot, direction and color.
+        // Called on activation: one logo, random spot, direction and color
+        // (and, in COLOR, randomly the tape or the TV).
         function startLogos() {
             tints = root.screenSaverPalette()
             logoCount = 1
             var l = logos.itemAt(0)
             if (!l) return
+            l.tv = root.screenSaverColor && Math.random() < 0.5
             var usableW = width - l.width
             var usableH = height - l.height
             l.x = Math.random() * (usableW > 0 ? usableW : 1)
@@ -451,8 +448,9 @@ Window {
             l.setTint(Math.floor(Math.random() * tints.length))
         }
 
-        // COLOR: the newest logo splits — the new one starts on top of it and
-        // heads off the other way horizontally, one color step ahead.
+        // COLOR: the newest logo splits — the new one (tape or TV, at random)
+        // starts on top of it and heads off the other way horizontally, one
+        // color step ahead.
         Timer {
             interval: screenSaverOverlay.splitMs
             repeat: true
@@ -467,22 +465,9 @@ Window {
                 child.y = parentLogo.y
                 child.vx = -parentLogo.vx
                 child.vy = parentLogo.vy * (0.8 + Math.random() * 0.4)
+                child.tv = Math.random() < 0.5
                 child.setTint(parentLogo.tintIdx + 1)
                 o.logoCount = o.logoCount + 1
-            }
-        }
-
-        // COLOR: every logo steps to its next color; the Behavior fades it.
-        Timer {
-            interval: screenSaverOverlay.fadeMs
-            repeat: true
-            running: screenSaverActive && root.screenSaverColor
-                     && screenSaverOverlay.tints.length > 1
-            onTriggered: {
-                for (var i = 0; i < screenSaverOverlay.logoCount; i++) {
-                    var l = logos.itemAt(i)
-                    if (l) l.setTint(l.tintIdx + 1)
-                }
             }
         }
 
@@ -498,22 +483,31 @@ Window {
                     if (!l) continue
                     l.x += l.vx
                     l.y += l.vy
+                    var hit = false
 
                     if (l.x + l.width > W) {
                         l.x = W - l.width
                         l.vx = -Math.abs(l.vx)
+                        hit = true
                     } else if (l.x < 0) {
                         l.x = 0
                         l.vx = Math.abs(l.vx)
+                        hit = true
                     }
 
                     if (l.y + l.height > H) {
                         l.y = H - l.height
                         l.vy = -Math.abs(l.vy)
+                        hit = true
                     } else if (l.y < 0) {
                         l.y = 0
                         l.vy = Math.abs(l.vy)
+                        hit = true
                     }
+
+                    // COLOR: next theme text color on every bounce (a corner
+                    // hit counts once).
+                    if (hit && root.screenSaverColor) l.setTint(l.tintIdx + 1)
                 }
             }
         }
