@@ -396,6 +396,9 @@ Window {
                 property int tintIdx: 0
                 property color tint: "#FFFFFF"
                 property bool tv: false     // TV Guide TV instead of the tape
+                // A just-split copy starts on top of its parent: it passes
+                // through other logos until it's clear of them all.
+                property bool ghost: false
 
                 function setTint(i) {
                     var n = screenSaverOverlay.tints.length
@@ -410,10 +413,9 @@ Window {
                     visible: false
                     source: logo.tv ? "modules/tv_guide/assets/images/logo.svg"
                                     : "assets/images/logo.svg"
-                    // The TV is nearly square, so a smaller box keeps it
-                    // about the tape's size on screen.
-                    sourceSize.width: root.sw * (logo.tv ? 0.04 : 0.05)
-                    sourceSize.height: root.sw * (logo.tv ? 0.04 : 0.05)
+                    // Same box for both: each is as wide as the tape.
+                    sourceSize.width: root.sw * 0.05
+                    sourceSize.height: root.sw * 0.05
                     fillMode: Image.PreserveAspectFit
                     antialiasing: true
                 }
@@ -439,6 +441,7 @@ Window {
             var l = logos.itemAt(0)
             if (!l) return
             l.tv = root.screenSaverColor && Math.random() < 0.5
+            l.ghost = false
             var usableW = width - l.width
             var usableH = height - l.height
             l.x = Math.random() * (usableW > 0 ? usableW : 1)
@@ -466,6 +469,7 @@ Window {
                 child.vx = -parentLogo.vx
                 child.vy = parentLogo.vy * (0.8 + Math.random() * 0.4)
                 child.tv = Math.random() < 0.5
+                child.ghost = true
                 child.setTint(parentLogo.tintIdx + 1)
                 o.logoCount = o.logoCount + 1
             }
@@ -478,7 +482,9 @@ Window {
             running: screenSaverActive
             onTriggered: {
                 var W = screenSaverOverlay.width, H = screenSaverOverlay.height
-                for (var i = 0; i < screenSaverOverlay.logoCount; i++) {
+                var n = screenSaverOverlay.logoCount
+                var ls = [], hits = []
+                for (var i = 0; i < n; i++) {
                     var l = logos.itemAt(i)
                     if (!l) continue
                     l.x += l.vx
@@ -505,9 +511,61 @@ Window {
                         hit = true
                     }
 
-                    // COLOR: next theme text color on every bounce (a corner
-                    // hit counts once).
-                    if (hit && root.screenSaverColor) l.setTint(l.tintIdx + 1)
+                    ls.push(l)
+                    hits.push(hit)
+                }
+
+                // Logos bounce off each other: an overlapping pair is pushed
+                // apart along the axis they overlap least on, and swap their
+                // speeds on that axis if they were closing (equal-weight
+                // elastic bounce).
+                for (var a = 0; a < ls.length; a++) {
+                    for (var b = a + 1; b < ls.length; b++) {
+                        var p = ls[a], q = ls[b]
+                        if (p.ghost || q.ghost) continue
+                        var ox = Math.min(p.x + p.width, q.x + q.width) - Math.max(p.x, q.x)
+                        var oy = Math.min(p.y + p.height, q.y + q.height) - Math.max(p.y, q.y)
+                        if (ox <= 0 || oy <= 0) continue
+                        if (ox < oy) {
+                            var pLeft = p.x + p.width / 2 < q.x + q.width / 2
+                            p.x += pLeft ? -ox / 2 : ox / 2
+                            q.x += pLeft ? ox / 2 : -ox / 2
+                            if ((p.vx - q.vx) * (pLeft ? 1 : -1) > 0) {
+                                var tx = p.vx; p.vx = q.vx; q.vx = tx
+                            }
+                        } else {
+                            var pUp = p.y + p.height / 2 < q.y + q.height / 2
+                            p.y += pUp ? -oy / 2 : oy / 2
+                            q.y += pUp ? oy / 2 : -oy / 2
+                            if ((p.vy - q.vy) * (pUp ? 1 : -1) > 0) {
+                                var ty = p.vy; p.vy = q.vy; q.vy = ty
+                            }
+                        }
+                        hits[a] = true
+                        hits[b] = true
+                    }
+                }
+
+                for (var k = 0; k < ls.length; k++) {
+                    var m = ls[k]
+                    // Pushed apart near an edge: keep it on screen.
+                    m.x = Math.max(0, Math.min(W - m.width, m.x))
+                    m.y = Math.max(0, Math.min(H - m.height, m.y))
+                    // A ghost becomes solid once it's clear of every logo.
+                    if (m.ghost) {
+                        var clear = true
+                        for (var j = 0; j < ls.length && clear; j++) {
+                            var o = ls[j]
+                            if (o === m) continue
+                            if (m.x < o.x + o.width && o.x < m.x + m.width
+                                && m.y < o.y + o.height && o.y < m.y + m.height)
+                                clear = false
+                        }
+                        if (clear) m.ghost = false
+                    }
+                    // COLOR: next theme text color on every bounce, off an
+                    // edge or another logo (several at once count once).
+                    if (hits[k] && root.screenSaverColor) m.setTint(m.tintIdx + 1)
                 }
             }
         }

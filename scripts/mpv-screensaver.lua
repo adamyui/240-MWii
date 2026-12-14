@@ -99,7 +99,7 @@ local paused_sec  = 0
 -- MAX_LOGOS; kind is "tape" or "tv", ci the palette index.
 local logos = {}
 -- Set at activation, per kind: { w, h, path }, the drawing pre-scaled to
--- pixels (tape 10% of the OSD width, the near-square TV 8%).
+-- pixels (each 10% of the OSD width).
 local shapes = {}
 
 local function random_kind()
@@ -164,7 +164,7 @@ activate = function()
     local ts = (ww * 0.1) / LOGO_UNITS_W
     shapes.tape = { w = LOGO_UNITS_W * ts, h = LOGO_UNITS_H * ts,
                     path = logo_drawing(LOGO_SUBPATHS, ts) }
-    local vs = (ww * 0.08) / TV_UNITS_W
+    local vs = (ww * 0.1) / TV_UNITS_W
     shapes.tv = { w = TV_UNITS_W * vs, h = TV_UNITS_H * vs,
                   path = logo_drawing(TV_SUBPATHS, vs) }
 
@@ -228,11 +228,15 @@ anim_timer = mp.add_periodic_timer(0.016, function()
             x = p.x, y = p.y, vx = -p.vx,
             vy = p.vy * (0.8 + math.random() * 0.4),
             kind = random_kind(), ci = p.ci % #COLORS + 1,
+            -- Starts on top of its parent: passes through other logos until
+            -- it's clear of them all.
+            ghost = true,
         }
     end
 
     for _, l in ipairs(logos) do
         local lw, lh = shapes[l.kind].w, shapes[l.kind].h
+        l.w, l.h = lw, lh
         local hit = false
         l.x = l.x + l.vx
         l.y = l.y + l.vy
@@ -257,8 +261,53 @@ anim_timer = mp.add_periodic_timer(0.016, function()
             hit = true
         end
 
-        -- COLOR: next color on every bounce (a corner hit counts once).
-        if hit and #COLORS > 0 then l.ci = l.ci % #COLORS + 1 end
+        l.hit = hit
+    end
+
+    -- Logos bounce off each other: an overlapping pair is pushed apart along
+    -- the axis they overlap least on, and swap speeds on that axis if they
+    -- were closing (equal-weight elastic bounce), as in Main.qml.
+    for a = 1, #logos do
+        for b = a + 1, #logos do
+            local p, q = logos[a], logos[b]
+            if not p.ghost and not q.ghost then
+                local ox = math.min(p.x + p.w, q.x + q.w) - math.max(p.x, q.x)
+                local oy = math.min(p.y + p.h, q.y + q.h) - math.max(p.y, q.y)
+                if ox > 0 and oy > 0 then
+                    if ox < oy then
+                        local s = (p.x + p.w / 2 < q.x + q.w / 2) and 1 or -1
+                        p.x = p.x - s * ox / 2
+                        q.x = q.x + s * ox / 2
+                        if (p.vx - q.vx) * s > 0 then p.vx, q.vx = q.vx, p.vx end
+                    else
+                        local s = (p.y + p.h / 2 < q.y + q.h / 2) and 1 or -1
+                        p.y = p.y - s * oy / 2
+                        q.y = q.y + s * oy / 2
+                        if (p.vy - q.vy) * s > 0 then p.vy, q.vy = q.vy, p.vy end
+                    end
+                    p.hit, q.hit = true, true
+                end
+            end
+        end
+    end
+
+    for _, m in ipairs(logos) do
+        -- Pushed apart near an edge: keep it on screen.
+        m.x = math.max(0, math.min(ww - m.w, m.x))
+        m.y = math.max(0, math.min(wh - m.h, m.y))
+        if m.ghost then
+            local clear = true
+            for _, o in ipairs(logos) do
+                if o ~= m and m.x < o.x + o.w and o.x < m.x + m.w
+                        and m.y < o.y + o.h and o.y < m.y + m.h then
+                    clear = false
+                end
+            end
+            if clear then m.ghost = false end
+        end
+        -- COLOR: next color on every bounce, off an edge or another logo
+        -- (several at once count once).
+        if m.hit and #COLORS > 0 then m.ci = m.ci % #COLORS + 1 end
     end
 
     draw_frame(ww, wh)

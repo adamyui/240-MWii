@@ -87,8 +87,10 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   (the white VHS tape logo bouncing around) or **COLOR**: bouncing logos that
   are each, at random, the VHS tape or the TV Guide TV, and switch to the next
   theme text color (white, Terminal green, Amber, Neon Blue, SMPTE grey and any
-  custom theme's) every time they hit an edge of the screen. Every 20 seconds
-  the newest logo splits in two (the copy heads off the other way), up to 4.
+  custom theme's) every time they hit an edge of the screen or each other.
+  The logos bounce off each other too. Every 20 seconds the newest logo splits
+  in two (the copy heads off the other way, passing through the others until
+  it's clear of them), up to 4.
   T-120's black text is skipped, since it wouldn't show on the black screen.
   It applies to both the menu screen saver and the paused-video one.
 
