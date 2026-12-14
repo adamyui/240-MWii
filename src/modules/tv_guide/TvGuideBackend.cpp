@@ -1502,7 +1502,7 @@ void TvGuideBackend::playMusic(const QStringList &files, const QStringList &yout
     QStringList args{ "--no-video", "--loop-playlist=inf", "--no-terminal", "--really-quiet",
                       "--prefetch-playlist=yes", "--ytdl-format=bestaudio/best" };
     args << QStringLiteral("--volume=") + QString::number(musicVolume());
-    // IPC for volume / skip / song titles while it plays.
+    // IPC for volume / skip while it plays.
     const QString sock = QDir::tempPath() + QStringLiteral("/240mp-guide-music.sock");
     args << QStringLiteral("--input-ipc-server=") + sock;
     const QString ytdlp = youtube.isEmpty() ? QString() : ytdlp::locate(m_dataRoot);
@@ -1589,22 +1589,9 @@ void TvGuideBackend::connectMusicIpc(int serial, int attempt) {
     if (serial != m_musicSerial || !m_music || m_music->state() == QProcess::NotRunning) return;
     if (!m_musicIpc) {
         m_musicIpc = new QLocalSocket(this);
-        connect(m_musicIpc, &QLocalSocket::connected, this, [this]() {
-            musicCommand(QJsonArray{ "observe_property", 1, "media-title" });
-        });
+        // Replies aren't needed: read and drop them so they don't pile up.
         connect(m_musicIpc, &QLocalSocket::readyRead, this, [this]() {
-            while (m_musicIpc && m_musicIpc->canReadLine()) {
-                const QJsonObject o = QJsonDocument::fromJson(m_musicIpc->readLine()).object();
-                if (o["event"].toString() != QLatin1String("property-change")
-                    || o["name"].toString() != QLatin1String("media-title"))
-                    continue;
-                const QString title = o["data"].toString().trimmed();
-                // A YouTube song shows its link until yt-dlp has its title.
-                if (title.isEmpty() || title.startsWith(QLatin1String("watch?v="))
-                    || title.contains(QLatin1String("youtube.com/")))
-                    continue;
-                emit musicTitleChanged(title);
-            }
+            if (m_musicIpc) m_musicIpc->readAll();
         });
     }
     if (m_musicIpc->state() == QLocalSocket::ConnectedState) return;

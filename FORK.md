@@ -514,13 +514,13 @@ in `tv_guide_sources.json` in the data folder.
 
 Music plays while the guide grid is on screen, like the old cable guide
 channel, and stops when you tune to a channel (it starts again when you come
-back to the guide). Settings → TV Guide:
+back to the guide). Settings → TV Guide → **Guide Music**:
 
-- **Guide Music**: on or off (on by default).
-- **Guide Music Folder**: where the music is. Default `/mnt/ssd/tvguidemusic`
+- **Enabled**: on or off (on by default).
+- **Music Folder**: where the music is. Default `/mnt/ssd/tvguidemusic`
   (subfolders count). Audio files (mp3, flac, m4a, ogg, opus, wav…) and
   `.m3u` playlists play from there.
-- **Shuffle Guide Music**: a new random order each time the guide opens (on
+- **Shuffle**: a new random order each time the guide opens (on
   by default); off plays the folder in name order.
 
 **YouTube / YouTube Music:** put playlist, album or song links in any `.txt`
@@ -544,8 +544,7 @@ private playlists and Liked Music don't work).
   the videos'; until you first change it, it matches the TV Guide player's.
 - **Skip:** **RB** next song, **LB** previous (or a remote's CH+ / CH-,
   next / previous keys).
-- Each new song shows **NOW PLAYING: …** for a few seconds; a volume change
-  shows **MUSIC VOLUME nn**.
+- A volume change shows **MUSIC VOLUME nn** for a moment.
 
 ## VCR Display (front-panel OLED)
 

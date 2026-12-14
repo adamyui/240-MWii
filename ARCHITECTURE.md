@@ -96,6 +96,7 @@ Loaded at startup by `AppCore` — the single source of truth for a module's ide
 | `multiselect_submenu` | Multi-select list via submenu | `options_source`, `options_slot` |
 | `directory_browser` | Keyboard-navigable directory picker | `default` (path string, may be empty) |
 | `action` | Button that calls a backend slot | `action_slot` |
+| `group` | Submenu holding more settings (240-MWii); its rows save to the module's config like top-level ones | `settings` (array of settings) |
 
 Additional fields any setting may carry:
 

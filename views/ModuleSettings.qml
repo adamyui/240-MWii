@@ -11,6 +11,10 @@ FocusScope {
     property var navListState: ({})
     property string moduleId: navParams.moduleId || ""
     property string moduleName: ""
+    // 240-MWii: showing one "group" row's own settings (a submenu) instead of
+    // the module's top level.
+    property string groupKey: navParams.group || ""
+    property string groupLabel: navParams.groupLabel || ""
 
     property var schemaItems: []    // filtered schema entries from JSON
     property var currentValues: ({}) // config.modules[moduleId]
@@ -31,6 +35,12 @@ FocusScope {
 
     function buildModel() {
         var schema = appCore.get_module_settings_schema(moduleId)
+        if (groupKey !== "") {
+            var inner = []
+            for (var g = 0; g < schema.length; g++)
+                if (schema[g].key === groupKey && schema[g].type === "group") { inner = schema[g].settings || []; break }
+            schema = inner
+        }
         var needsAuthState = false
         for (var n = 0; n < schema.length; n++) {
             if (schema[n].requires_auth) {
@@ -175,7 +185,7 @@ FocusScope {
     AppBar {
         iconSource: "../../assets/images/settings.svg"
         title: "Settings"
-        subtitle: moduleName
+        subtitle: groupLabel !== "" ? moduleName + " / " + groupLabel : moduleName
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.topMargin: root.sh * 0.125 //60
@@ -226,6 +236,13 @@ FocusScope {
                     moduleId: moduleSettingsRoot.moduleId,
                     settingKey: item.key,
                     settingLabel: item.label
+                }, { currentIndex: settingsList.currentIndex })
+            } else if (item.type === "group") {
+                // 240-MWii: a submenu of this module's settings (its "settings").
+                moduleSettingsRoot.navigateTo("views/ModuleSettings.qml", {
+                    moduleId: moduleSettingsRoot.moduleId,
+                    group: item.key,
+                    groupLabel: item.label
                 }, { currentIndex: settingsList.currentIndex })
             } else if (item.type === "action") {
                 appCore.invoke_module_action(moduleSettingsRoot.moduleId, item.action_slot)

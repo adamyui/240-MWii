@@ -161,8 +161,8 @@ FocusScope {
     // time can have the sound card.
     Component.onDestruction: tvGuideBackend.stopMusic()
 
-    // Guide music: a short note on screen for a new song / volume change
-    // (only when the re-roll prompt isn't up).
+    // Guide music: a short note on screen for a volume change (only when the
+    // re-roll prompt isn't up).
     function musicNote(text, ms) {
         if (rerollArmed) return
         banner = text
@@ -188,7 +188,6 @@ FocusScope {
     Connections {
         target: tvGuideBackend
         function onReadyChanged() { if (tvGuideBackend.ready) guideRoot.onGuideReady() }
-        function onMusicTitleChanged(title) { guideRoot.musicNote("NOW PLAYING: " + title, 4000) }
         function onScanProgress(done, total) {
             guideRoot.scanText = "READING VIDEO LENGTHS " + done + " / " + total
         }

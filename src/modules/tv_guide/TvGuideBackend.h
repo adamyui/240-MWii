@@ -133,8 +133,6 @@ signals:
     void sourcesChanged();
     void jellyfinBrowseReady(const QString &parentId, const QVariantList &items);
     void jellyfinBrowseFailed(const QString &parentId, const QString &message);
-    // A new guide-music song started (its title).
-    void musicTitleChanged(const QString &title);
 
 private:
     struct Video {
@@ -248,7 +246,7 @@ private:
     bool moduleToggle(const char *key, bool def) const;
     void playMusic(const QStringList &files, const QStringList &youtube);
     QProcess *m_music = nullptr;           // mpv, audio only
-    QLocalSocket *m_musicIpc = nullptr;    // its IPC socket: volume, skip, titles
+    QLocalSocket *m_musicIpc = nullptr;    // its IPC socket: volume, skip
     int m_musicVolume = -1;                // -1 until loaded
     int musicVolume();
     void connectMusicIpc(int serial, int attempt);
