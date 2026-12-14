@@ -26,10 +26,11 @@ class QUrl;
 // Each channel gets a random schedule per day (seeded by channel + date, so it
 // is stable across restarts and new every day; reroll() deals new ones):
 //   • a long video plays in full; its slot runs to the next half-hour mark
-//     (min 30 min) and the spare time is filled with random bumpers: about
-//     half in ad breaks inside the video (whole bumpers only), the rest
-//     after it. The breaks go at the video's break points from
-//     <TV Guide folder>/ad_breaks.json, or exactly halfway if it has none
+//     (min 30 min) and the spare time is filled with random bumpers: most
+//     in ad breaks inside the video (whole bumpers only, up to 4 min each),
+//     about 2 min plus any overflow after it. The breaks go at the video's
+//     break points from <TV Guide folder>/ad_breaks.json, else evenly
+//     spaced (~8 min apart in a half-hour show, ~13 in a movie)
 //   • short videos (< kShortMs) are packed into 30-minute blocks, the rest of
 //     the block filled with bumpers
 //   • near midnight only videos that fit before it are picked, so nothing is
@@ -206,7 +207,10 @@ private:
     QProcess *m_preview = nullptr;
     int m_previewSerial = 0;
 
+    static constexpr qint64 kMinuteMs   = 60LL * 1000;
     static constexpr qint64 kHalfHourMs = 30LL * 60 * 1000;
+    static constexpr qint64 kMaxBreakMs = 4LL * 60 * 1000;    // longest ad break inside a show
+    static constexpr qint64 kTailMs     = 2LL * 60 * 1000;    // bumpers kept for after a show
     static constexpr qint64 kShortMs    = 12LL * 60 * 1000;   // shorter → 30-min blocks
     static constexpr int    kMaxProbes  = 2;
 };

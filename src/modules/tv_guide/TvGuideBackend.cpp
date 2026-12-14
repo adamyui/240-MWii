@@ -494,25 +494,39 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
             fill(cur, blockEnd, g, true);
             t = blockEnd;
         } else {
-            // Plays in full; bumpers up to the next half-hour mark. About half
-            // of that spare time airs as ad breaks inside the video, at its
-            // break points from ad_breaks.json (or exactly halfway if it has
-            // none); the rest follows it. Bumpers are dealt to the breaks one
-            // at a time in turn, so the breaks come out about even, and only
-            // whole ones (none is cut short mid-show). A break point that gets
-            // no bumper doesn't stop the show; if none does, all of the spare
-            // time goes at the end.
+            // Plays in full; bumpers up to the next half-hour mark. Most of
+            // that spare time airs as ad breaks inside the video, like real
+            // TV; a short stretch (up to kTailMs, a quarter of it at most)
+            // plus whatever the breaks can't hold follows it. The breaks go
+            // at the video's break points from ad_breaks.json, else evenly
+            // through it: every ~8 min in a half-hour show, ~10 in an hour
+            // one, ~13 in a movie. Bumpers are dealt to the breaks one at a
+            // time in turn, so the breaks come out about even, none longer
+            // than kMaxBreakMs, and only whole ones (none is cut short
+            // mid-show). A break point that gets no bumper doesn't stop the
+            // show; if none does, all of the spare time goes at the end.
             const qint64 slotEnd = t + slotsFor(dur) * kHalfHourMs;
+            const qint64 spare = slotEnd - t - dur;
             QVector<qint64> points = m_videos[v].breaksMs;
-            if (points.isEmpty()) points << dur / 2;
+            if (points.isEmpty()) {
+                const qint64 every = dur < 40 * kMinuteMs ? 8 * kMinuteMs
+                                   : dur < 70 * kMinuteMs ? 10 * kMinuteMs
+                                                          : 13 * kMinuteMs;
+                // Pieces of about `every` (rounded) → one break between each.
+                const qint64 n = std::max<qint64>(1, (dur + every / 2) / every - 1);
+                for (qint64 k = 1; k <= n; ++k) points << dur * k / (n + 1);
+            }
             QVector<QVector<int>> breaks(points.size());
-            qint64 budget = (slotEnd - t - dur) / 2;
+            QVector<qint64> breakLen(points.size(), 0);
+            qint64 budget = spare - std::min(kTailMs, spare / 4);
             for (bool more = !fillPool.isEmpty(); more; ) {
                 more = false;
                 for (int k = 0; k < points.size(); ++k) {
                     const qint64 bd = m_videos[peekBumper()].durMs;
                     if (bd > budget) { more = false; break; }
+                    if (breakLen[k] + bd > kMaxBreakMs) continue;   // this break is full
                     breaks[k] << takeBumper();
+                    breakLen[k] += bd;
                     budget -= bd;
                     more = true;
                 }

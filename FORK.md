@@ -387,16 +387,21 @@ By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
   half-hour mark, and bumpers fill the rest: a 22-minute episode gets 8
   minutes of bumpers, a 31-minute special runs to the hour, and a
   95-minute movie runs to the 2-hour mark.
-- **Mid-show breaks:** about half of that spare time airs as commercial
-  breaks inside the video, and the rest plays after it. The breaks use whole
-  bumpers only, so none is cut off mid-show. For example, a 22-minute
-  episode gets about 4 minutes of bumpers at 11:00 and about 4 minutes at
-  the end. If even one bumper won't fit in half the spare time (say, a
-  29½-minute episode), all of the spare time goes at the end.
+- **Mid-show breaks:** most of that spare time airs as commercial breaks
+  inside the video, spread evenly through it: about every 7–8 minutes in a
+  half-hour show, every 10–11 in an hour-long one and every 13–14 in a movie.
+  About 2 minutes (a quarter of the spare time at most) plays after the
+  video. No break runs longer than 4 minutes; time that doesn't fit in the
+  breaks plays after the video too. The breaks use whole bumpers only, so
+  none is cut off mid-show. For example, a 22-minute episode gets breaks of
+  about 3 minutes at 7:20 and 14:40, then 2 minutes at the end; a 95-minute
+  movie gets six breaks of about 3½ minutes, one every 13–14 minutes. If even one
+  bumper won't fit (say, a 29½-minute episode), all of the spare time goes
+  at the end.
 - **Real break points:** put an `ad_breaks.json` in the TV Guide folder
   (next to the channel folders) to have breaks where the episode originally
   cut to commercial. Bumpers are shared out evenly between that episode's
-  break points; episodes not in the file break halfway. The file looks like:
+  break points; episodes not in the file get evenly spaced breaks. The file looks like:
 
   ```json
   { "episodes": {
