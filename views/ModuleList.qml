@@ -297,7 +297,6 @@ FocusScope {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.max(3, root.sw * 0.008)
                 height: parent.height * 0.8
-                radius: width / 2
                 color: root.accentColor
             }
 
@@ -306,7 +305,6 @@ FocusScope {
                 visible: tile.endSlot
                 anchors.fill: parent
                 anchors.margins: root.sh * 0.018
-                radius: root.sh * 0.03
                 color: "transparent"
                 border.width: Math.max(2, root.sh * (tile.current ? 0.008 : 0.004))
                 border.color: tile.current ? root.accentColor : root.tertiaryColor
@@ -325,7 +323,6 @@ FocusScope {
                 visible: !tile.endSlot
                 anchors.fill: parent
                 anchors.margins: root.sh * 0.018
-                radius: root.sh * 0.03
                 color: tile.lit ? root.accentColor : "transparent"
                 border.width: Math.max(2, root.sh * ((tile.lit || tile.dropTarget || tile.picked) ? 0.008 : 0.005))
                 border.color: (tile.lit || tile.dropTarget || tile.picked) ? root.accentColor : root.tertiaryColor
@@ -411,7 +408,6 @@ FocusScope {
         anchors.topMargin: root.sh * 0.115
         width: settingsRow.width + root.sw * 0.03
         height: root.sh * 0.07
-        radius: height / 2
         readonly property bool hovered: root.pointerHoverItem === settingsButton
         color: hovered ? root.accentColor : "transparent"
         border.width: Math.max(2, root.sh * 0.005)

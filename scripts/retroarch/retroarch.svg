@@ -1,15 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Generic gamepad silhouette for the RetroArch home tile (single colour; the
-     app recolours it to the theme). Holes use the even-odd fill rule. -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 72" width="120px" height="72px">
-  <path fill="#ffffff" fill-rule="evenodd" d="
-    M30 6 H90 C108 6 118 20 118 40 C118 58 110 70 98 70 C88 70 84 60 78 54 H42
-    C36 60 32 70 22 70 C10 70 2 58 2 40 C2 20 12 6 30 6 Z
-    M24 26 h8 v6 h6 v8 h-6 v6 h-8 v-6 h-6 v-8 h6 Z
-    M83 26 a5 5 0 1 0 10 0 a5 5 0 1 0 -10 0 Z
-    M93 36 a5 5 0 1 0 10 0 a5 5 0 1 0 -10 0 Z
-    M73 36 a5 5 0 1 0 10 0 a5 5 0 1 0 -10 0 Z
-    M83 46 a5 5 0 1 0 10 0 a5 5 0 1 0 -10 0 Z
-    M50 30 h8 v4 h-8 Z
-    M62 30 h8 v4 h-8 Z"/>
+<!-- Gamepad on a pixel grid for the RetroArch home tile.
+     Single colour (the app recolours it); holes use the even-odd rule. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 26 16" width="104px" height="64px">
+  <path fill="#ffffff" fill-rule="evenodd" d="M 5 1 L 21 1 L 21 2 L 23 2 L 23 3 L 24 3 L 24 5 L 25 5 L 25 13 L 24 13 L 24 15 L 20 15 L 20 14 L 19 14 L 19 12 L 7 12 L 7 14 L 6 14 L 6 15 L 2 15 L 2 13 L 1 13 L 1 5 L 2 5 L 2 3 L 3 3 L 3 2 L 5 2 Z M 6 4 L 8 4 L 8 6 L 10 6 L 10 8 L 8 8 L 8 10 L 6 10 L 6 8 L 4 8 L 4 6 L 6 6 Z M 19 4 L 21 4 L 21 6 L 19 6 Z M 19 8 L 21 8 L 21 10 L 19 10 Z M 17 6 L 19 6 L 19 8 L 17 8 Z M 21 6 L 23 6 L 23 8 L 21 8 Z M 10 4 L 12 4 L 12 5 L 10 5 Z M 14 4 L 16 4 L 16 5 L 14 5 Z"/>
 </svg>

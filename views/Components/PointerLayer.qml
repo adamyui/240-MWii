@@ -195,15 +195,37 @@ Item {
     // --- cursor -----------------------------------------------------------
     // Drawn here rather than by the platform: big, thick-edged and themed so
     // it stays readable on a 480i composite CRT (thin lines flicker there).
+    // A blocky pixel-art arrow to match 240-MP's pixel-grid icons: 'X' is the
+    // edge colour, 'o' the fill, '.' transparent. The tip pixel is the hotspot.
     Canvas {
         id: cursor
-        width: root.sh * 0.075
-        height: width * 1.35
+        readonly property var bitmap: [
+            "X..........",
+            "XX.........",
+            "XoX........",
+            "XooX.......",
+            "XoooX......",
+            "XooooX.....",
+            "XoooooX....",
+            "XooooooX...",
+            "XoooooooX..",
+            "XooooooooX.",
+            "XoooooXXXXX",
+            "XooXooX....",
+            "XoX.XooX...",
+            "XX..XooX...",
+            "X....XooX..",
+            ".....XooX..",
+            "......XX..."
+        ]
+        readonly property int cell: Math.max(2, Math.round(root.sh * 0.075 / bitmap[0].length))
+        width: cell * bitmap[0].length
+        height: cell * bitmap.length
         opacity: 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: 200 } }
 
-        readonly property real tip: Math.max(2, width * 0.09)   // hotspot offset
+        readonly property real tip: 0   // hotspot offset: the top-left pixel
         property color fill: root.accentColor
         property color edge: root.surfaceColor
         onFillChanged: requestPaint()
@@ -212,23 +234,16 @@ Item {
 
         onPaint: {
             var c = getContext("2d")
-            var w = width, h = height, lw = Math.max(2, w * 0.09)
             c.reset()
-            c.lineJoin = "round"
-            c.beginPath()
-            c.moveTo(lw, lw)                       // tip (hotspot)
-            c.lineTo(lw, h * 0.78)
-            c.lineTo(w * 0.30, h * 0.60)
-            c.lineTo(w * 0.48, h - lw)
-            c.lineTo(w * 0.66, h * 0.90)
-            c.lineTo(w * 0.50, h * 0.55)
-            c.lineTo(w - lw, h * 0.55)
-            c.closePath()
-            c.fillStyle = fill
-            c.fill()
-            c.lineWidth = lw
-            c.strokeStyle = edge
-            c.stroke()
+            for (var r = 0; r < bitmap.length; r++) {
+                var row = bitmap[r]
+                for (var k = 0; k < row.length; k++) {
+                    var ch = row.charAt(k)
+                    if (ch === ".") continue
+                    c.fillStyle = (ch === "X") ? edge : fill
+                    c.fillRect(k * cell, r * cell, cell, cell)
+                }
+            }
         }
     }
 }

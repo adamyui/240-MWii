@@ -138,7 +138,6 @@ FocusScope {
         color: "transparent"
         border.width: Math.max(2, root.sh * 0.005)
         border.color: root.accentColor
-        radius: root.sh * 0.01
         clip: true
 
         Text {
@@ -204,7 +203,6 @@ FocusScope {
                         Rectangle {
                             anchors.fill: parent
                             anchors.margins: root.sh * 0.005
-                            radius: root.sh * 0.01
                             color: keyCell.current ? root.accentColor : "transparent"
                             border.width: Math.max(1, root.sh * 0.003)
                             border.color: keyCell.current ? root.accentColor : root.tertiaryColor

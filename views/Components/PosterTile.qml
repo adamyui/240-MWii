@@ -31,7 +31,6 @@ Item {
         id: card
         anchors.fill: parent
         anchors.margins: tile.margin
-        radius: root.sh * 0.012
         color: tile.current ? root.accentColor : "transparent"
         border.width: Math.max(2, root.sh * (tile.current ? 0.008 : 0.004))
         border.color: tile.current ? root.accentColor : root.tertiaryColor
@@ -45,7 +44,6 @@ Item {
             y: card.border.width
             width: card.width - 2 * card.border.width
             height: card.height - 2 * card.border.width - tile.labelHeight
-            radius: Math.max(0, card.radius - card.border.width)
             color: tile.hasImage ? Qt.rgba(0, 0, 0, 0.35) : "transparent"
             clip: true
             opacity: (tile.dimmed && !tile.current) ? 0.45 : 1.0

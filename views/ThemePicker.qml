@@ -104,7 +104,6 @@ FocusScope {
                     anchors.right: parent.right
                     anchors.top: parent.top
                     anchors.bottom: nameLabel.top
-                    radius: root.sh * 0.012
                     color: cell.t.surface
                     border.width: Math.max(2, root.sh * (cell.current ? 0.008 : 0.004))
                     border.color: cell.current ? root.accentColor : cell.t.tertiary

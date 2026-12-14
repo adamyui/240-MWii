@@ -1,23 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Test-pattern icon for the 240p Test Suite home tile: a screen frame with
-     colour-bar steps and a crosshatch. Single colour; the app recolours it. -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 72" width="96px" height="72px">
-  <path fill="#ffffff" fill-rule="evenodd" d="
-    M2 2 H94 V70 H2 Z
-    M8 8 H88 V64 H8 Z"/>
-  <path fill="#ffffff" d="
-    M12 12 h8 v28 h-8 Z
-    M22 16 h8 v24 h-8 Z
-    M32 20 h8 v20 h-8 Z
-    M42 24 h8 v16 h-8 Z
-    M52 28 h8 v12 h-8 Z
-    M62 32 h8 v8 h-8 Z
-    M72 36 h12 v4 h-12 Z
-    M12 46 h72 v2 h-72 Z
-    M12 54 h72 v2 h-72 Z
-    M12 44 h2 v16 h-2 Z
-    M30 44 h2 v16 h-2 Z
-    M48 44 h2 v16 h-2 Z
-    M66 44 h2 v16 h-2 Z
-    M82 44 h2 v16 h-2 Z"/>
+<!-- Test pattern on a pixel grid for the 240p Test Suite home tile: a thick
+     screen frame, stepped colour bars and a crosshatch.
+     Single colour (the app recolours it); holes use the even-odd rule. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 18" width="96px" height="72px">
+  <path fill="#ffffff" fill-rule="evenodd" d="M 0 0 L 24 0 L 24 18 L 0 18 Z M 2 2 L 22 2 L 22 16 L 2 16 Z"/>
+  <path fill="#ffffff" d="M 3 3 L 5 3 L 5 10 L 3 10 Z M 6 4 L 8 4 L 8 10 L 6 10 Z M 9 5 L 11 5 L 11 10 L 9 10 Z M 12 6 L 14 6 L 14 10 L 12 10 Z M 15 7 L 17 7 L 17 10 L 15 10 Z M 18 8 L 20 8 L 20 10 L 18 10 Z M 3 11 L 21 11 L 21 12 L 3 12 Z M 3 14 L 21 14 L 21 15 L 3 15 Z M 3 12 L 4 12 L 4 14 L 3 14 Z M 8 12 L 9 12 L 9 14 L 8 14 Z M 14 12 L 15 12 L 15 14 L 14 14 Z M 20 12 L 21 12 L 21 14 L 20 14 Z"/>
 </svg>

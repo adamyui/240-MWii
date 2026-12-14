@@ -106,7 +106,6 @@ FocusScope {
         anchors.bottomMargin: root.sh * 0.09
         width: checkLabel.implicitWidth + root.sw * 0.04
         height: root.sh * 0.07
-        radius: height / 2
         visible: root.tilesUI
         readonly property bool hovered: root.pointerHoverItem === checkButton
         color: hovered ? root.accentColor : "transparent"

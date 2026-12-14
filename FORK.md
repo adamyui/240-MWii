@@ -57,6 +57,10 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
 - **Theme picker.** In the 240-MWii interface, *Settings > Color Scheme*
   opens a grid of theme previews. Moving over one previews it on the whole
   screen, Select applies it, and Back keeps your old theme.
+- **Blocky 240-MP look.** The tiles, buttons, on-screen keyboard and theme
+  previews have square corners, and the pointer is a pixel-art arrow. The
+  icons this fork adds (TV Guide, RetroArch, 240p Test Suite) are drawn on a
+  pixel grid with stepped corners, like 240-MP's VHS tape logo.
 - **Neon Blue theme:** black background with light-blue neon text, icons and
   borders.
 - **Settings > Interface** switches between **240-MWII** (pointer and tiles)

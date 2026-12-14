@@ -481,7 +481,6 @@ FocusScope {
         anchors.topMargin: root.sh * 0.115
         width: searchLabel.implicitWidth + root.sw * 0.04
         height: root.sh * 0.065
-        radius: height / 2
         readonly property bool hovered: root.pointerHoverItem === searchButton
         color: hovered ? root.accentColor : "transparent"
         border.width: Math.max(2, root.sh * 0.005)
