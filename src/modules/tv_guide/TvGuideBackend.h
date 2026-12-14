@@ -39,9 +39,10 @@ class QUrl;
 // Jellyfin sources (Settings > TV Guide > TV Guide Sources): a channel can
 // also pull programs from Jellyfin playlists, libraries, folders, collections,
 // series or seasons, using the Jellyfin module's sign-in. Lengths come from
-// Jellyfin (no probing). The lists are fetched each time the guide opens; if
-// the server doesn't answer, its sources are left out and channels play from
-// their SSD folders only. Sources are saved in tv_guide_sources.json. A source can name a channel
+// Jellyfin (no probing). The lists are fetched each time the guide opens and
+// kept in tv_guide_remote.json; if the server doesn't answer, the last list
+// it gave is used, so the schedule stays the same (those programs just can't
+// play until it's back). Sources are saved in tv_guide_sources.json. A source can name a channel
 // that has no folder: it becomes a Jellyfin-only channel (no bumpers).
 // Durations come from ffprobe and are cached in <dataRoot>/tv_guide_durations.json
 // so only new files are probed. Times are epoch milliseconds (JS Date.now()).
@@ -166,6 +167,8 @@ private:
     void startRemote();                     // fetch every source's item list
     void maybeFinish();                     // finishScan once probes + fetches are done
     static QJsonArray parseRemoteItems(const QByteArray &body);
+    void loadRemoteCache();                 // tv_guide_remote.json → m_remoteItems
+    void saveRemoteCache() const;
 
     QString m_appRoot;
     QString m_dataRoot;
@@ -189,9 +192,12 @@ private:
 
     QHash<QString, QVector<Source>> m_sources;   // channel name → sources
     QHash<QString, QJsonArray> m_remoteItems;     // source id → [{ id, show, episode, durMs }]
+                                                  // (last good list; saved in tv_guide_remote.json)
+    bool m_remoteLoaded = false;
     QNetworkAccessManager *m_nam = nullptr;
     int m_remotePending = 0;
     QSet<QString> m_remoteDown;                  // sources the server didn't return this scan
+                                                 // (their saved list is used instead)
 
     QProcess *m_preview = nullptr;
     int m_previewSerial = 0;

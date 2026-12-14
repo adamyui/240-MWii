@@ -266,7 +266,7 @@ void TvGuideBackend::finishScan() {
             QSet<QString> seen;
             const QVector<Source> srcs = m_sources.value(ch.name);
             for (const Source &src : srcs) {
-                if (m_remoteDown.contains(src.id)) continue;   // server didn't answer
+                // Server down: m_remoteItems still holds the last list it gave.
                 const QJsonArray items = m_remoteItems.value(src.id);
                 for (const QJsonValue &val : items) {
                     const QJsonObject o = val.toObject();
@@ -1023,6 +1023,7 @@ QJsonArray TvGuideBackend::parseRemoteItems(const QByteArray &body) {
 void TvGuideBackend::startRemote() {
     m_remotePending = 0;
     m_remoteDown.clear();
+    if (!m_remoteLoaded) { loadRemoteCache(); m_remoteLoaded = true; }
     if (m_sources.isEmpty()) return;
     const JellyfinAuth auth = jellyfinAuth();
     if (auth.server.isEmpty()) return;
@@ -1032,8 +1033,8 @@ void TvGuideBackend::startRemote() {
         for (const Source &s : list) wanted.insert(s.id, s.type);
 
     // Asked fresh every time the guide opens: a source the server doesn't
-    // return (server off, network down) is left out, and the channels fall
-    // back to their SSD folders until it's reachable again.
+    // return (server off, network down) keeps the list it gave last time, so
+    // the schedule doesn't change (Re-roll is there for a new one).
     for (auto it = wanted.constBegin(); it != wanted.constEnd(); ++it)
         m_remoteDown.insert(it.key());             // until its reply arrives
 
@@ -1065,8 +1066,9 @@ void TvGuideBackend::startRemote() {
             if (reply->error() == QNetworkReply::NoError) {
                 m_remoteItems.insert(id, parseRemoteItems(reply->readAll()));
                 m_remoteDown.remove(id);
+                saveRemoteCache();
             } else {
-                qWarning("[TvGuide] Jellyfin source %s: HTTP %d, %s (left out; SSD only)",
+                qWarning("[TvGuide] Jellyfin source %s: HTTP %d, %s (using its saved list)",
                          qPrintable(id),
                          reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(),
                          qPrintable(reply->errorString()));
@@ -1075,4 +1077,28 @@ void TvGuideBackend::startRemote() {
             maybeFinish();
         });
     }
+}
+
+// Each source's last item list, so a server that's down doesn't change the
+// schedule: { "<source id>": [{ id, show, episode, durMs }] }
+void TvGuideBackend::loadRemoteCache() {
+    QFile f(m_dataRoot + "/tv_guide_remote.json");
+    if (!f.open(QIODevice::ReadOnly)) return;
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    for (auto it = o.begin(); it != o.end(); ++it)
+        if (!m_remoteItems.contains(it.key()))
+            m_remoteItems.insert(it.key(), it.value().toArray());
+}
+
+void TvGuideBackend::saveRemoteCache() const {
+    // Only sources still in use, so removed ones don't pile up.
+    QSet<QString> used;
+    for (const QVector<Source> &list : m_sources)
+        for (const Source &s : list) used.insert(s.id);
+    QJsonObject o;
+    for (auto it = m_remoteItems.begin(); it != m_remoteItems.end(); ++it)
+        if (used.contains(it.key())) o.insert(it.key(), it.value());
+    QFile f(m_dataRoot + "/tv_guide_remote.json");
+    if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
 }

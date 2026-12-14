@@ -467,9 +467,10 @@ Jellyfin module's **Video Quality** (Settings → Jellyfin): at 480p, say,
 the server converts them to 480p while they play, so 4K videos start
 quickly. On **Direct Play** they stream as the original file. A changed
 setting applies the next time the guide opens. The guide asks Jellyfin for each source's videos every time
-it opens. If the server doesn't answer within a few seconds, those sources
-are left out and channels play from their SSD folders only (Jellyfin-only
-channels are hidden) until the next time the guide opens with the server up. Sources are saved
+it opens and keeps the list in `tv_guide_remote.json`. If the server doesn't
+answer within a few seconds, the guide uses the list it got last time, so the
+schedule stays the same: those programs show COULD NOT PLAY THIS PROGRAM until
+the server is back. Use Re-roll for a new schedule. Sources are saved
 in `tv_guide_sources.json` in the data folder.
 
 ## VCR Display (front-panel OLED)
