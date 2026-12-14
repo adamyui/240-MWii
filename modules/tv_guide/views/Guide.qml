@@ -155,7 +155,11 @@ FocusScope {
     Component.onCompleted: {
         if (navListState.highlighted !== undefined) highlighted = navListState.highlighted
         tvGuideBackend.start()   // rescans; only new files get measured
+        tvGuideBackend.startMusic()
     }
+    // Stopped before a channel plays (or the guide closes): one player at a
+    // time can have the sound card.
+    Component.onDestruction: tvGuideBackend.stopMusic()
 
     Connections {
         target: tvGuideBackend

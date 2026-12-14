@@ -85,6 +85,13 @@ public:
     // (today's included). The new seed is saved, so it survives restarts.
     Q_INVOKABLE void reroll();
 
+    // Guide music: plays while the guide grid is up, stops before a channel
+    // plays (the sound card can only be opened by one player at a time).
+    // From the Guide Music Folder (default /mnt/ssd/tvguidemusic): audio
+    // files, .m3u playlists, and YouTube / YouTube Music links in any .txt file.
+    Q_INVOKABLE void startMusic();
+    Q_INVOKABLE void stopMusic();
+
     // Grab a frame of what's airing right now (ffmpeg) → previewReady.
     Q_INVOKABLE void requestPreview(int channel);
 
@@ -228,6 +235,16 @@ private:
     bool m_cropsLoaded = false;
     QStringList m_cropQueue;
     QProcess *m_cropProc = nullptr;
+
+    // Guide music
+    QString musicRoot() const;
+    bool moduleToggle(const char *key, bool def) const;
+    void playMusic(const QStringList &files, const QStringList &youtube);
+    QProcess *m_music = nullptr;           // mpv, audio only
+    QProcess *m_musicList = nullptr;       // yt-dlp listing the YouTube links
+    int m_musicSerial = 0;                 // bumped by stopMusic: stale listings are dropped
+    QStringList m_ytLinks;                 // the links m_ytTracks was listed from
+    QStringList m_ytTracks;                // their songs (watch URLs), kept for the session
 
     QProcess *m_preview = nullptr;
     int m_previewSerial = 0;

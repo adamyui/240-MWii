@@ -1,4 +1,6 @@
 #include "TvGuideBackend.h"
+#include "../../util/MpvLocator.h"
+#include "../../util/YtDlpLocator.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -42,6 +44,7 @@ TvGuideBackend::TvGuideBackend(const QString &appRoot, const QString &dataRoot, 
 }
 
 TvGuideBackend::~TvGuideBackend() {
+    stopMusic();
     if (m_preview) m_preview->kill();
     if (m_cropProc) { m_cropProc->disconnect(this); m_cropProc->kill(); }
 }
@@ -1310,4 +1313,166 @@ QStringList TvGuideBackend::cropArgs(const QStringList &ranges) const {
     if (ranges.isEmpty()) return {};
     return { QStringLiteral("--script=") + m_appRoot + QStringLiteral("/scripts/mpv-tvguide-crop.lua"),
              QStringLiteral("--script-opts-append=tvcrop=") + ranges.join(QLatin1Char(';')) };
+}
+
+// ── Guide music ──────────────────────────────────────────────────────────────
+static const QStringList kAudioExts = {
+    "mp3", "wav", "flac", "m4a", "ogg", "opus", "aac", "wma", "m3u", "m3u8"
+};
+
+// A toggle from the TV Guide's settings ("ON"/"OFF", or a bool).
+bool TvGuideBackend::moduleToggle(const char *key, bool def) const {
+    QFile f(m_dataRoot + "/config.json");
+    if (!f.open(QIODevice::ReadOnly)) return def;
+    const QJsonValue v = QJsonDocument::fromJson(f.readAll()).object()["modules"].toObject()
+                             [kModuleId].toObject()[QLatin1String(key)];
+    if (v.isBool()) return v.toBool();
+    if (v.isString()) {
+        const QString s = v.toString().trimmed().toLower();
+        if (s == QLatin1String("on") || s == QLatin1String("true")) return true;
+        if (s == QLatin1String("off") || s == QLatin1String("false")) return false;
+    }
+    return def;
+}
+
+QString TvGuideBackend::musicRoot() const {
+    QFile f(m_dataRoot + "/config.json");
+    if (f.open(QIODevice::ReadOnly)) {
+        const QString own = QJsonDocument::fromJson(f.readAll()).object()["modules"].toObject()
+                                [kModuleId].toObject()["music_directory"].toString();
+        if (!own.isEmpty()) return own;
+    }
+    return QStringLiteral("/mnt/ssd/tvguidemusic");
+}
+
+void TvGuideBackend::startMusic() {
+    stopMusic();
+    if (!moduleToggle("guide_music", true)) return;
+
+    const QString root = musicRoot();
+    QStringList files, links;
+    QDirIterator it(root, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString p = it.next();
+        const QFileInfo fi(p);
+        if (fi.fileName().startsWith(QLatin1Char('.'))) continue;
+        const QString ext = fi.suffix().toLower();
+        if (kAudioExts.contains(ext)) {
+            files << p;
+        } else if (ext == QLatin1String("txt")) {
+            // One link per line; anything else (notes, # comments) is ignored.
+            QFile t(p);
+            if (!t.open(QIODevice::ReadOnly | QIODevice::Text)) continue;
+            for (const QString &line : QString::fromUtf8(t.readAll()).split(QLatin1Char('\n'))) {
+                const QString l = line.trimmed();
+                if (l.startsWith(QLatin1String("http://")) || l.startsWith(QLatin1String("https://")))
+                    links << l;
+            }
+        }
+    }
+    std::sort(files.begin(), files.end(), [](const QString &a, const QString &b) {
+        return QString::compare(a, b, Qt::CaseInsensitive) < 0;
+    });
+    if (files.isEmpty() && links.isEmpty()) {
+        qInfo("[TvGuide] no guide music in %s", qPrintable(root));
+        return;
+    }
+    if (links.isEmpty() || links == m_ytLinks) {
+        playMusic(files, links.isEmpty() ? QStringList() : m_ytTracks);
+        return;
+    }
+
+    // List the songs behind the links once per session (a few seconds), so a
+    // shuffle mixes songs rather than whole playlists. Local files start
+    // meanwhile only if there are no links: switching players mid-song would
+    // sound broken.
+    const QString ytdlp = ytdlp::locate(m_dataRoot);
+    if (ytdlp.isEmpty()) {
+        qWarning("[TvGuide] yt-dlp not found: YouTube guide music skipped");
+        playMusic(files, {});
+        return;
+    }
+    const int serial = m_musicSerial;
+    auto *p = new QProcess(this);
+    m_musicList = p;
+    connect(p, &QProcess::finished, this, [this, p, serial, files, links]() {
+        p->deleteLater();
+        if (m_musicList == p) m_musicList = nullptr;
+        QStringList tracks;
+        for (const QString &line : QString::fromUtf8(p->readAllStandardOutput()).split(QLatin1Char('\n'))) {
+            const QString id = line.trimmed();
+            if (!id.isEmpty() && id != QLatin1String("NA"))
+                tracks << QStringLiteral("https://www.youtube.com/watch?v=") + id;
+        }
+        if (tracks.isEmpty()) {
+            qWarning("[TvGuide] couldn't list the YouTube guide music links");
+            tracks = links;                    // let mpv try the links as they are
+        } else {
+            m_ytLinks = links;
+            m_ytTracks = tracks;
+        }
+        if (serial == m_musicSerial) playMusic(files, tracks);   // guide still open
+    });
+    QTimer::singleShot(60000, p, [p]() { p->kill(); });
+    QStringList args{ "--flat-playlist", "--ignore-errors", "--no-warnings", "--print", "%(id)s" };
+    args << links;
+    p->start(ytdlp, args);
+}
+
+void TvGuideBackend::playMusic(const QStringList &files, const QStringList &youtube) {
+    QStringList entries = files + youtube;
+    if (entries.isEmpty()) return;
+    const QString bin = mpvbin::locate();
+    if (bin.isEmpty()) {
+        qWarning("[TvGuide] mpv not found: no guide music");
+        return;
+    }
+    // Shuffled here (fresh every time the guide opens) rather than by mpv, so
+    // songs from different playlists mix.
+    if (moduleToggle("music_shuffle", true)) {
+        QRandomGenerator *rng = QRandomGenerator::global();
+        for (int i = int(entries.size()) - 1; i > 0; --i)
+            std::swap(entries[i], entries[int(rng->bounded(quint32(i + 1)))]);
+    }
+    QStringList args{ "--no-video", "--loop-playlist=inf", "--no-terminal", "--really-quiet",
+                      "--prefetch-playlist=yes", "--ytdl-format=bestaudio/best" };
+    // Same loudness as the TV Guide player (its saved volume, set with the
+    // remote's volume keys / LT RT while watching).
+    {
+        QFile f(m_dataRoot + "/config.json");
+        if (f.open(QIODevice::ReadOnly)) {
+            const QJsonValue v = QJsonDocument::fromJson(f.readAll()).object()["app"].toObject()["player_volume"];
+            const int vol = v.isString() ? v.toString().toInt() : v.toInt(-1);
+            if (vol >= 0 && vol <= 130) args << QStringLiteral("--volume=") + QString::number(vol);
+        }
+    }
+    const QString ytdlp = youtube.isEmpty() ? QString() : ytdlp::locate(m_dataRoot);
+    if (!ytdlp.isEmpty() && !ytdlp.contains(QLatin1Char(',')))
+        args << QStringLiteral("--script-opts=ytdl_hook-ytdl_path=") + ytdlp;
+    args << QStringLiteral("--");            // entries never read as options
+    args << entries;
+    m_music = new QProcess(this);
+    m_music->start(bin, args);
+    qInfo("[TvGuide] guide music: %lld file(s), %lld YouTube song(s)",
+          static_cast<long long>(files.size()), static_cast<long long>(youtube.size()));
+}
+
+void TvGuideBackend::stopMusic() {
+    ++m_musicSerial;
+    if (m_musicList) {
+        m_musicList->disconnect(this);
+        m_musicList->kill();
+        m_musicList->deleteLater();
+        m_musicList = nullptr;
+    }
+    if (!m_music) return;
+    if (m_music->state() != QProcess::NotRunning) {
+        m_music->terminate();
+        if (!m_music->waitForFinished(1000)) {
+            m_music->kill();
+            m_music->waitForFinished(500);
+        }
+    }
+    m_music->deleteLater();
+    m_music = nullptr;
 }

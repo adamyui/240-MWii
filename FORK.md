@@ -502,6 +502,34 @@ schedule stays the same: those programs show COULD NOT PLAY THIS PROGRAM until
 the server is back. Use Re-roll for a new schedule. Sources are saved
 in `tv_guide_sources.json` in the data folder.
 
+### Guide music
+
+Music plays while the guide grid is on screen, like the old cable guide
+channel, and stops when you tune to a channel (it starts again when you come
+back to the guide). Settings → TV Guide:
+
+- **Guide Music**: on or off (on by default).
+- **Guide Music Folder**: where the music is. Default `/mnt/ssd/tvguidemusic`
+  (subfolders count). Audio files (mp3, flac, m4a, ogg, opus, wav…) and
+  `.m3u` playlists play from there.
+- **Shuffle Guide Music**: a new random order each time the guide opens (on
+  by default); off plays the folder in name order.
+
+**YouTube / YouTube Music:** put playlist, album or song links in any `.txt`
+file in that folder, one per line, for example `youtube.txt`:
+
+```
+https://music.youtube.com/playlist?list=PL...
+https://www.youtube.com/playlist?list=PL...
+```
+
+The guide lists the songs behind the links the first time it opens (a few
+seconds, using yt-dlp, the same as the YouTube module) and mixes them with
+the local files. Each YouTube song takes a moment to start, and needs the
+internet. The links must be public or unlisted (yt-dlp isn't signed in, so
+private playlists and Liked Music don't work). Music plays at the TV Guide
+player's volume.
+
 ## VCR Display (front-panel OLED)
 
 `scripts/oled-clock.py` drives the 0.96" SSD1306 screen: a 12-hour clock with

@@ -18,6 +18,26 @@
       "description": "One subfolder per channel\nDefault: <Local Files folder>/TV Shows/TV Guide"
     },
     {
+      "key": "guide_music",
+      "label": "Guide Music",
+      "type": "toggle",
+      "default": "ON",
+      "description": "Music while the guide is on screen"
+    },
+    {
+      "key": "music_directory",
+      "label": "Guide Music Folder",
+      "type": "directory_browser",
+      "default": "",
+      "description": "Audio files, .m3u playlists, and YouTube / YouTube Music\nplaylist links in a .txt file\nDefault: /mnt/ssd/tvguidemusic"
+    },
+    {
+      "key": "music_shuffle",
+      "label": "Shuffle Guide Music",
+      "type": "toggle",
+      "default": "ON"
+    },
+    {
       "key": "jellyfin_sources",
       "label": "TV Guide Sources",
       "type": "view",
