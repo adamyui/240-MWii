@@ -3,7 +3,8 @@ import Components
 
 // Settings > TV Guide > TV Guide Sources (opened from ModuleSettings).
 // Pick a channel, then add Jellyfin playlists / libraries / folders /
-// collections / series / seasons to it, or remove ones it has. Saved by
+// collections / series / seasons to it (as programs, or as bumpers: filler
+// like <Channel>/bumpers/), or remove ones it has. Saved by
 // tvGuideBackend (tv_guide_sources.json); the guide rescans next time it opens.
 FocusScope {
     id: sourcesRoot
@@ -22,6 +23,7 @@ FocusScope {
     property string status: ""       // loading / error / empty text
     property string toast: ""
     property int armedRemove: -1     // source row waiting for a second press
+    property bool addingBumpers: false   // browsing to add bumpers, not programs
     property var savedIndex: ({})    // mode → list index to come back to
 
     // ── building the rows ───────────────────────────────────────────────────
@@ -44,10 +46,12 @@ FocusScope {
         mode = "channel"
         status = ""
         armedRemove = -1
-        var r = [{ kind: "add", label: "+ ADD JELLYFIN SOURCE", value: "" }]
+        var r = [{ kind: "add", label: "+ ADD JELLYFIN SOURCE", value: "" },
+                 { kind: "addbumpers", label: "+ ADD JELLYFIN BUMPERS", value: "" }]
         var src = tvGuideBackend.sourcesFor(channelName)
         for (var i = 0; i < src.length; i++)
-            r.push({ kind: "source", label: src[i].name, value: typeLabel(src[i].type), index: i })
+            r.push({ kind: "source", label: src[i].name,
+                     value: (src[i].bumpers ? "BUMPERS · " : "") + typeLabel(src[i].type), index: i })
         setRows(r, savedIndex.channel || 0)
     }
 
@@ -87,7 +91,9 @@ FocusScope {
             if ((top ? top.id : "") !== parentId) return          // an older request
             var r = []
             if (top)
-                r.push({ kind: "addhere", label: "+ ADD “" + top.name + "”", value: "" })
+                r.push({ kind: "addhere",
+                         label: "+ ADD “" + top.name + "”" + (sourcesRoot.addingBumpers ? " AS BUMPERS" : ""),
+                         value: "" })
             for (var i = 0; i < items.length; i++) {
                 var it = items[i]
                 r.push({ kind: it.isFolder ? "open" : "leaf", label: it.name,
@@ -117,7 +123,8 @@ FocusScope {
             showChannel()
         } else if (mode === "channel") {
             savedIndex.channel = list.currentIndex
-            if (row.kind === "add") {
+            if (row.kind === "add" || row.kind === "addbumpers") {
+                addingBumpers = row.kind === "addbumpers"
                 crumbs = []
                 browse()
             } else if (row.kind === "source") {
@@ -132,8 +139,9 @@ FocusScope {
         } else if (mode === "browse") {
             if (row.kind === "addhere") {
                 var top = crumbs[crumbs.length - 1]
-                tvGuideBackend.addSource(channelName, top.id, top.name, top.type)
-                flash("ADDED " + top.name.toUpperCase() + " TO " + channelName.toUpperCase())
+                tvGuideBackend.addSource(channelName, top.id, top.name, top.type, addingBumpers)
+                flash("ADDED " + top.name.toUpperCase() + (addingBumpers ? " AS BUMPERS" : "")
+                      + " TO " + channelName.toUpperCase())
                 crumbs = []
                 savedIndex.channel = 0
                 showChannel()
@@ -169,7 +177,7 @@ FocusScope {
         title: "Settings"
         subtitle: sourcesRoot.mode === "channels" ? "TV GUIDE SOURCES"
                 : sourcesRoot.mode === "channel" ? "SOURCES / " + sourcesRoot.channelName.toUpperCase()
-                : "JELLYFIN" + (sourcesRoot.crumbs.length > 0
+                : (sourcesRoot.addingBumpers ? "BUMPERS" : "JELLYFIN") + (sourcesRoot.crumbs.length > 0
                                 ? " / " + sourcesRoot.crumbs[sourcesRoot.crumbs.length - 1].name.toUpperCase() : "")
         anchors.top: parent.top
         anchors.left: parent.left

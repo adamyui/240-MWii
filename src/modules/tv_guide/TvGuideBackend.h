@@ -38,7 +38,9 @@ class QUrl;
 //
 // Jellyfin sources (Settings > TV Guide > TV Guide Sources): a channel can
 // also pull programs from Jellyfin playlists, libraries, folders, collections,
-// series or seasons, using the Jellyfin module's sign-in. Lengths come from
+// series or seasons, using the Jellyfin module's sign-in. A source can also be
+// added as bumpers: its videos then join the channel's filler, like
+// <Channel>/bumpers/ (streamed as the original file). Lengths come from
 // Jellyfin (no probing). The lists are fetched each time the guide opens and
 // kept in tv_guide_remote.json; if the server doesn't answer, the last list
 // it gave is used, so the schedule stays the same (those programs just can't
@@ -82,10 +84,12 @@ public:
     // ── Jellyfin sources ──
     // Every channel name (folders + Jellyfin-only): [{ name, sources, folder }]
     Q_INVOKABLE QVariantList channelFolders();
-    // A channel's sources: [{ id, name, type }]
+    // A channel's sources: [{ id, name, type, bumpers }]
     Q_INVOKABLE QVariantList sourcesFor(const QString &channel);
+    // bumpers: the source's videos are filler instead of programs.
     Q_INVOKABLE void addSource(const QString &channel, const QString &id,
-                               const QString &name, const QString &type);
+                               const QString &name, const QString &type,
+                               bool bumpers = false);
     Q_INVOKABLE void removeSource(const QString &channel, int index);
     Q_INVOKABLE bool jellyfinSignedIn();
     // The token mpv needs for Jellyfin streams (empty when not signed in).
@@ -153,7 +157,7 @@ private:
     static QString cleanName(const QString &fileName);
 
     // Jellyfin
-    struct Source { QString id, name, type; };
+    struct Source { QString id, name, type; bool bumpers = false; };
     struct JellyfinAuth { QString server, token, userId, deviceId; };
     JellyfinAuth jellyfinAuth() const;      // from the Jellyfin module's jellyfin_auth.json
     // The stream URL for a Jellyfin item: the original file under Direct Play,

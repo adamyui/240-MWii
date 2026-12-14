@@ -258,30 +258,34 @@ void TvGuideBackend::finishScan() {
     }
     loadAdBreaks();
 
-    // Jellyfin sources join their channel's programs (each item once).
+    // Jellyfin sources join their channel's programs, or its bumpers for a
+    // bumper source (each item once per kind).
     const JellyfinAuth auth = jellyfinAuth();
     if (!auth.server.isEmpty()) {
         const QString quality = jellyfinQuality();
         for (Channel &ch : m_channels) {
-            QSet<QString> seen;
+            QSet<QString> seen, seenBumpers;
             const QVector<Source> srcs = m_sources.value(ch.name);
             for (const Source &src : srcs) {
+                QSet<QString> &done = src.bumpers ? seenBumpers : seen;
                 // Server down: m_remoteItems still holds the last list it gave.
                 const QJsonArray items = m_remoteItems.value(src.id);
                 for (const QJsonValue &val : items) {
                     const QJsonObject o = val.toObject();
                     const QString id = o["id"].toString();
-                    if (id.isEmpty() || seen.contains(id)) continue;
-                    seen.insert(id);
+                    if (id.isEmpty() || done.contains(id)) continue;
+                    done.insert(id);
                     Video v;
                     v.stillPath = auth.server + QStringLiteral("/Videos/") + id
                                   + QStringLiteral("/stream?static=true");
-                    v.path = jellyfinStreamUrl(auth, id, quality);
+                    // Bumpers are short: the original file starts at once, where
+                    // a transcode would spend seconds starting up for each one.
+                    v.path = src.bumpers ? v.stillPath : jellyfinStreamUrl(auth, id, quality);
                     v.show = o["show"].toString();
                     v.episode = o["episode"].toString();
                     v.durMs = qint64(o["durMs"].toDouble());
                     v.remote = true;
-                    ch.videos << int(m_videos.size());
+                    (src.bumpers ? ch.bumpers : ch.videos) << int(m_videos.size());
                     m_videos << v;
                 }
             }
@@ -856,7 +860,8 @@ void TvGuideBackend::loadSources() {
         QVector<Source> list;
         for (const QJsonValue &v : it.value().toArray()) {
             const QJsonObject o = v.toObject();
-            Source s{ o["id"].toString(), o["name"].toString(), o["type"].toString() };
+            Source s{ o["id"].toString(), o["name"].toString(), o["type"].toString(),
+                      o["bumpers"].toBool() };
             if (!s.id.isEmpty()) list << s;
         }
         if (!list.isEmpty()) m_sources.insert(it.key(), list);
@@ -868,7 +873,8 @@ void TvGuideBackend::saveSources() const {
     for (auto it = m_sources.constBegin(); it != m_sources.constEnd(); ++it) {
         QJsonArray arr;
         for (const Source &s : it.value())
-            arr << QJsonObject{ { "id", s.id }, { "name", s.name }, { "type", s.type } };
+            arr << QJsonObject{ { "id", s.id }, { "name", s.name }, { "type", s.type },
+                                { "bumpers", s.bumpers } };
         if (!arr.isEmpty()) channels.insert(it.key(), arr);
     }
     QFile f(m_dataRoot + "/tv_guide_sources.json");
@@ -900,18 +906,19 @@ QVariantList TvGuideBackend::sourcesFor(const QString &channel) {
     loadSources();
     QVariantList out;
     for (const Source &s : m_sources.value(channel))
-        out << QVariantMap{ { "id", s.id }, { "name", s.name }, { "type", s.type } };
+        out << QVariantMap{ { "id", s.id }, { "name", s.name }, { "type", s.type },
+                            { "bumpers", s.bumpers } };
     return out;
 }
 
 void TvGuideBackend::addSource(const QString &channel, const QString &id,
-                               const QString &name, const QString &type) {
+                               const QString &name, const QString &type, bool bumpers) {
     if (channel.isEmpty() || id.isEmpty()) return;
     loadSources();
     QVector<Source> &list = m_sources[channel];
     for (const Source &s : list)
-        if (s.id == id) return;                    // already there
-    list << Source{ id, name, type };
+        if (s.id == id && s.bumpers == bumpers) return;   // already there
+    list << Source{ id, name, type, bumpers };
     saveSources();
     m_ready = false;                               // rescanned next time the guide opens
     emit sourcesChanged();

@@ -461,6 +461,12 @@ play your "Anime Series" playlist alongside (or instead of) its folder.
 3. **+ Add Jellyfin Source**, browse to a playlist, library, folder,
    collection, series or season, and pick **+ Add "…"** at the top of it.
 
+**+ Add Jellyfin Bumpers** works the same way, but that folder's videos
+become the channel's bumpers (the filler between and inside programs), on top
+of any in its `bumpers` folder on the SSD. Bumpers stream as the original
+file whatever the Video Quality, so each one starts without a transcode
+delay; keep them small. In the list they show as **BUMPERS · …**.
+
 Select a source twice to remove it. A source can name a channel that has no
 folder; it then becomes a Jellyfin-only channel. Videos stream at the
 Jellyfin module's **Video Quality** (Settings → Jellyfin): at 480p, say,
