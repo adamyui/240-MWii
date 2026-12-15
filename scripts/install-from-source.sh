@@ -85,6 +85,24 @@ fi
 # CRT / HDMI switch: `240mp-display crt|hdmi|status` (see the script).
 sudo install -m 755 scripts/240mp-display /usr/local/bin/240mp-display
 
+# Front-panel knob: its service (knob-keys) runs a copy of 240mp-knob.py from
+# /usr/local/bin, so refresh that copy and restart it. Only a copy of ours
+# (it names itself 240mp-knob) is replaced; a different script is left alone.
+KNOB_COPY=/usr/local/bin/knob-keys.py
+if [ -f "$KNOB_COPY" ] && grep -q "240mp-knob" "$KNOB_COPY"; then
+    if ! cmp -s scripts/240mp-knob.py "$KNOB_COPY"; then
+        sudo install -m 755 scripts/240mp-knob.py "$KNOB_COPY"
+        if systemctl list-unit-files knob-keys.service >/dev/null 2>&1; then
+            sudo systemctl restart knob-keys.service || true
+        fi
+        echo "Knob script updated ($KNOB_COPY)."
+    fi
+elif [ -f "$KNOB_COPY" ]; then
+    echo "Note: $KNOB_COPY isn't 240mp-knob.py; left as is. The 240-MWii"
+    echo "tile stepping needs the knob to send F24 before each turn (see"
+    echo "scripts/240mp-knob.py)."
+fi
+
 # RetroArch / 240p Test Suite home tiles: setup-retroarch.sh copied their
 # launcher, description and icon into the user scripts folder, so refresh
 # those copies (only for tiles already set up) to pick up repo changes.
