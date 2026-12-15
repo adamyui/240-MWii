@@ -153,11 +153,16 @@ void TvGuideBackend::start() {
     QStringList channelNames = haveFolder
         ? rootDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::IgnoreCase)
         : QStringList();
-    // Jellyfin-only channels (a source names a channel with no folder).
+    // A channel is its folder: one whose folder was removed from the TV Guide
+    // folder goes too, Jellyfin sources and all (they're kept in the sources
+    // file, so putting the folder back brings the channel back as it was).
+    // Only with no TV Guide folder at all (SSD not mounted) do channels with
+    // Jellyfin sources air on those alone.
     QStringList extra;
-    for (auto it = m_sources.constBegin(); it != m_sources.constEnd(); ++it)
-        if (!channelNames.contains(it.key(), Qt::CaseInsensitive) && !it.value().isEmpty())
-            extra << it.key();
+    if (!haveFolder) {
+        for (auto it = m_sources.constBegin(); it != m_sources.constEnd(); ++it)
+            if (!it.value().isEmpty()) extra << it.key();
+    }
     extra.sort(Qt::CaseInsensitive);
     channelNames << extra;
 
@@ -1006,9 +1011,13 @@ QVariantList TvGuideBackend::channelFolders() {
     if (rootDir.exists())
         names = rootDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::IgnoreCase);
     const int folders = int(names.size());
+    // As in start(): a channel whose folder is gone isn't listed, unless the
+    // whole TV Guide folder is missing.
     QStringList extra;
-    for (auto it = m_sources.constBegin(); it != m_sources.constEnd(); ++it)
-        if (!names.contains(it.key(), Qt::CaseInsensitive)) extra << it.key();
+    if (!rootDir.exists()) {
+        for (auto it = m_sources.constBegin(); it != m_sources.constEnd(); ++it)
+            extra << it.key();
+    }
     extra.sort(Qt::CaseInsensitive);
     names << extra;
     QVariantList out;

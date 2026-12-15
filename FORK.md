@@ -520,8 +520,12 @@ of any in its `bumpers` folder on the SSD. Bumpers stream as the original
 file whatever the Video Quality, so each one starts without a transcode
 delay; keep them small. In the list they show as **BUMPERS · …**.
 
-Select a source twice to remove it. A source can name a channel that has no
-folder; it then becomes a Jellyfin-only channel. Videos stream at the
+Select a source twice to remove it. Every channel needs its folder: for a
+Jellyfin-only channel, leave its folder empty. Delete a channel's folder from
+the SSD and the channel disappears from the guide and from this list the next
+time they open; its sources are remembered, so putting the folder back brings
+them back. (If the whole TV Guide folder is missing, e.g. the SSD isn't
+mounted, channels with Jellyfin sources still air from Jellyfin alone.) Videos stream at the
 Jellyfin module's **Video Quality** (Settings → Jellyfin): at 480p, say,
 the server converts them to 480p while they play, so 4K videos start
 quickly. On **Direct Play** they stream as the original file. A changed
