@@ -6,6 +6,7 @@
 #include <QPair>
 #include <QSet>
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QVariantMap>
 #include <QFileSystemWatcher>
 #include <SDL.h>
@@ -169,6 +170,11 @@ private:
     // can't re-fire a press it's already holding).
     QSet<Action> m_heldActions;
     bool m_remapCapture = false;                     // see setRemapCapture()
+
+    // 240-MWii knob: started by the marker key the knob script taps before
+    // each turn, so the Up/Down right after it is known to be a knob turn.
+    QElapsedTimer m_knobMark;
+    bool m_knobSwallowRelease[2] = {false, false};   // [0] Down, [1] Up
 
 #ifdef Q_OS_LINUX
     int m_consumerFd = -1;

@@ -14,6 +14,9 @@ Item {
     property string imageSource: ""
     property string title: ""
     property bool current: false
+    // Drawn highlighted: current, unless the knob is on one of the screen's
+    // buttons instead (Main.qml KNOB).
+    readonly property bool lit: current && !root.knobItem
     property bool dimmed: false
     property real progress: 0
     property real margin: root.sh * 0.012
@@ -25,16 +28,16 @@ Item {
     readonly property bool imageReady: img.status === Image.Ready
     readonly property real labelHeight: hasImage ? root.sh * 0.05 : 0
 
-    z: current ? 1 : 0
+    z: lit ? 1 : 0
 
     Rectangle {
         id: card
         anchors.fill: parent
         anchors.margins: tile.margin
-        color: tile.current ? root.accentColor : "transparent"
-        border.width: Math.max(2, root.sh * (tile.current ? 0.008 : 0.004))
-        border.color: tile.current ? root.accentColor : root.tertiaryColor
-        scale: tile.current ? 1.06 : 1.0
+        color: tile.lit ? root.accentColor : "transparent"
+        border.width: Math.max(2, root.sh * (tile.lit ? 0.008 : 0.004))
+        border.color: tile.lit ? root.accentColor : root.tertiaryColor
+        scale: tile.lit ? 1.06 : 1.0
         Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutQuad } }
 
         // Artwork (or the text-tile body)
@@ -46,7 +49,7 @@ Item {
             height: card.height - 2 * card.border.width - tile.labelHeight
             color: tile.hasImage ? Qt.rgba(0, 0, 0, 0.35) : "transparent"
             clip: true
-            opacity: (tile.dimmed && !tile.current) ? 0.45 : 1.0
+            opacity: (tile.dimmed && !tile.lit) ? 0.45 : 1.0
 
             Image {
                 id: img
@@ -72,7 +75,7 @@ Item {
                 elide: Text.ElideRight
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
-                color: (tile.current && !tile.hasImage) ? root.surfaceColor : root.primaryColor
+                color: (tile.lit && !tile.hasImage) ? root.surfaceColor : root.primaryColor
                 font.family: root.globalFont
                 font.capitalization: Font.AllUppercase
                 font.pixelSize: root.sh * (tile.hasImage ? 0.03 : 0.042)
@@ -102,19 +105,19 @@ Item {
             anchors.rightMargin: root.sw * 0.008
             height: tile.labelHeight
             clip: true
-            opacity: (tile.dimmed && !tile.current) ? 0.6 : 1.0
+            opacity: (tile.dimmed && !tile.lit) ? 0.6 : 1.0
 
             Text {
                 id: label
                 readonly property bool overflow: implicitWidth > labelClip.width
-                readonly property bool scrolling: overflow && tile.current
+                readonly property bool scrolling: overflow && tile.lit
                 property real scroll: 0
                 anchors.verticalCenter: parent.verticalCenter
                 x: (overflow ? 0 : (labelClip.width - implicitWidth) / 2) - scroll
                 width: (overflow && !scrolling) ? labelClip.width : implicitWidth
                 elide: (overflow && !scrolling) ? Text.ElideRight : Text.ElideNone
                 text: tile.title
-                color: tile.current ? root.surfaceColor : root.primaryColor
+                color: tile.lit ? root.surfaceColor : root.primaryColor
                 font.family: root.globalFont
                 font.capitalization: Font.AllUppercase
                 font.pixelSize: root.sh * 0.03

@@ -287,7 +287,7 @@ FocusScope {
             readonly property bool picked: appRoot.moving && index === appRoot.moveFrom
             readonly property bool dropTarget: appRoot.moving && current && !picked
             // Normal highlight (filled) only outside move mode.
-            readonly property bool lit: current && !appRoot.moving
+            readonly property bool lit: current && !appRoot.moving && !root.knobItem
             z: current ? 1 : 0
 
             // Insertion marker: where the picked tile will go.

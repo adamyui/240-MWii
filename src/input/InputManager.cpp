@@ -7,6 +7,7 @@
 #include <QQuickWindow>
 #include <QKeyEvent>
 #include <QKeySequence>
+#include <QMetaObject>
 #include <QMouseEvent>
 #include <QFile>
 #include <QFileInfo>
@@ -902,6 +903,40 @@ bool InputManager::eventFilter(QObject *obj, QEvent *event) {
 
     if (type == QEvent::KeyPress && !synthetic)
         setLastInputDevice(QStringLiteral("keyboard"));
+
+    // 240-MWii front-panel knob. scripts/240mp-knob.py taps F24 just before
+    // the Up/Down of each turn. F24 itself is swallowed; the Up/Down after it
+    // is offered to Main.qml's knobStep(), which in the tile interface walks
+    // the tiles in reading order (and on to the screen's buttons). When it
+    // declines (ORIGINAL interface, a list, a video playing) the key goes on
+    // as the plain Up/Down it always was. Outside the app (mpv with OS focus,
+    // RetroArch) F24 is unbound, so the knob behaves exactly as before.
+    if (!synthetic && (ke->key() == Qt::Key_F24 || ke->nativeScanCode() == 202)) {
+        if (type == QEvent::KeyPress && !ke->isAutoRepeat())
+            m_knobMark.start();
+        return true;
+    }
+    if (!synthetic && (ke->key() == Qt::Key_Down || ke->key() == Qt::Key_Up)) {
+        const int slot = ke->key() == Qt::Key_Down ? 0 : 1;
+        if (type == QEvent::KeyPress) {
+            const bool fromKnob = m_knobMark.isValid() && m_knobMark.elapsed() < 250;
+            m_knobMark.invalidate();
+            if (fromKnob && windowActive()) {
+                QVariant handled;
+                const int dir = slot == 0 ? 1 : -1;
+                if (QMetaObject::invokeMethod(m_window, "knobStep",
+                                              Q_RETURN_ARG(QVariant, handled),
+                                              Q_ARG(QVariant, QVariant(dir)))
+                    && handled.toBool()) {
+                    m_knobSwallowRelease[slot] = true;
+                    return true;
+                }
+            }
+        } else if (m_knobSwallowRelease[slot]) {
+            m_knobSwallowRelease[slot] = false;
+            return true;
+        }
+    }
 
     // Right shift acts as Back so the keyboard works one-handed: reuse the
     // gamepad Back path, which posts Escape into QML — or sends ESC to mpv

@@ -206,7 +206,159 @@ Window {
     property bool pointerEnabled: true
     // Tile layouts (TileGrid / PosterTile) follow the same Interface setting.
     readonly property bool tilesUI: pointerEnabled
-    readonly property var pointerHoverItem: pointerLayer.hoverItem
+    // The knob's button counts as hovered too (see KNOB below).
+    readonly property var pointerHoverItem: knobItem || pointerLayer.hoverItem
+
+    // --- KNOB (240-MWii) ---
+    // InputManager calls knobStep(+1 / -1) for each turn of the front-panel
+    // knob (it tells knob turns from arrow keys by the marker key the knob
+    // script sends first). In the tile interface a turn walks the focused
+    // tiles in reading order: across a row, then the first tile of the next.
+    // Past the last tile (or before the first) it moves on to the screen's
+    // other buttons, the ones the pointer can click (e.g. SETTINGS), in
+    // reading order, then round to the tiles again. Select presses the button
+    // the knob is on. Returns false to leave the turn a plain Up/Down: the
+    // ORIGINAL interface, a video or script running, or focus on a list.
+    property var knobItem: null      // the button the knob is on, or null
+    property var knobGrid: null      // the tiles it came from
+
+    function knobIsTiles(it) {
+        if (!it || it.currentIndex === undefined || it.count === undefined
+                || it.contentItem === undefined) return false
+        if (it.cellWidth !== undefined)              // GridView / TileGrid
+            return it.tiled === undefined || it.tiled === true
+        return it.orientation === ListView.Horizontal  // a strip of tiles
+    }
+    function knobColumns(g) {
+        if (g.cellWidth === undefined) return Math.max(1, g.count)
+        if (g.columns !== undefined) return Math.max(1, g.columns)
+        return Math.max(1, Math.floor((g.width + 1) / g.cellWidth))
+    }
+
+    // Visible pointer-clickable items on the current screen (outside the
+    // tiles), in reading order.
+    function knobButtons(grid) {
+        var out = []
+        function visit(it) {
+            if (!it || !it.visible || it.opacity <= 0 || it === grid) return
+            if (typeof it.pointerActivate === "function") {
+                if (it.width > 0 && it.height > 0) {
+                    var p = it.mapToItem(null, 0, 0)
+                    if (p.x + it.width > 0 && p.y + it.height > 0
+                            && p.x < root.width && p.y < root.height)
+                        out.push({ item: it, x: p.x, y: p.y })
+                }
+                return
+            }
+            var kids = it.children
+            for (var i = 0; i < kids.length; i++) visit(kids[i])
+        }
+        var top = moduleLoader.item
+        if (top) {
+            var kids = top.children
+            for (var i = 0; i < kids.length; i++) visit(kids[i])
+        }
+        var rowTol = root.sh * 0.02
+        out.sort(function(a, b) {
+            return Math.abs(a.y - b.y) > rowTol ? a.y - b.y : a.x - b.x
+        })
+        return out.map(function(o) { return o.item })
+    }
+
+    // Move the tiles' highlight by one, through the view's own arrow-key
+    // handling for TileGrids (so letter bars, paging etc. follow along).
+    function knobMoveTile(g, dir) {
+        var n = g.count, cols = knobColumns(g), i = g.currentIndex
+        var t = (i + dir + n) % n
+        if (g.gridRight === undefined) { g.currentIndex = t; return }
+        if (dir > 0 && i === n - 1) { inputManager.triggerAction("down"); return }   // wraps to 0
+        if (dir < 0 && i === 0)     { inputManager.triggerAction("up");   return }   // wraps to last
+        if (Math.floor(t / cols) === Math.floor(i / cols)) {
+            inputManager.triggerAction(dir > 0 ? "right" : "left")
+        } else if (dir > 0) {
+            // End of a row: down, then left to the start of the next row.
+            inputManager.triggerAction("down")
+            var landed = Math.min(i + cols, n - 1)
+            for (var k = 0; k < landed % cols; k++) inputManager.triggerAction("left")
+        } else {
+            // Start of a row: up, then right to the end of the row above.
+            inputManager.triggerAction("up")
+            for (var j = 0; j < cols - 1; j++) inputManager.triggerAction("right")
+        }
+    }
+
+    function knobSelect(b) {
+        root.knobItem = b
+        if (typeof b.pointerHover === "function") b.pointerHover()
+    }
+
+    function knobExit() {
+        var g = root.knobGrid
+        root.knobItem = null
+        root.knobGrid = null
+        if (g && g.visible) g.forceActiveFocus()
+        else if (moduleLoader.item) moduleLoader.item.forceActiveFocus()
+    }
+
+    function knobStep(dir) {
+        if (!root.tilesUI || root.screenSaverActive
+                || idleTracker.mpvActive || idleTracker.scriptActive)
+            return false
+        if (root.knobItem) {
+            var g0 = root.knobGrid
+            var bs = g0 ? knobButtons(g0) : []
+            var at = bs.indexOf(root.knobItem)
+            if (at >= 0 && at + dir >= 0 && at + dir < bs.length) {
+                knobSelect(bs[at + dir])
+                return true
+            }
+            // Off the end of the buttons: back to the first / last tile.
+            knobExit()
+            if (g0 && knobIsTiles(g0) && g0.count > 0) {
+                var edge = dir > 0 ? g0.count - 1 : 0
+                if (g0.currentIndex !== edge) g0.currentIndex = edge
+                knobMoveTile(g0, dir)
+            }
+            return true
+        }
+        var g = root.activeFocusItem
+        if (!knobIsTiles(g) || g.count === 0) return false
+        if (g.currentIndex < 0) { g.currentIndex = 0; return true }
+        var last = dir > 0 ? g.currentIndex >= g.count - 1 : g.currentIndex <= 0
+        if (last) {
+            var btns = knobButtons(g)
+            if (btns.length > 0) {
+                root.knobGrid = g
+                knobCatcher.forceActiveFocus()
+                knobSelect(btns[dir > 0 ? 0 : btns.length - 1])
+                return true
+            }
+        }
+        knobMoveTile(g, dir)
+        return true
+    }
+
+    // Holds focus while the knob is on a button, so the tiles' own keys
+    // don't act; any other key hands focus back to the tiles first.
+    Item {
+        id: knobCatcher
+        Keys.onPressed: (event) => {
+            event.accepted = true
+            var b = root.knobItem
+            var k = event.key
+            root.knobExit()
+            if (k === Qt.Key_Return || k === Qt.Key_Enter) {
+                if (b) b.pointerActivate()
+                return
+            }
+            var action = k === Qt.Key_Up ? "up" : k === Qt.Key_Down ? "down"
+                       : k === Qt.Key_Left ? "left" : k === Qt.Key_Right ? "right"
+                       : (k === Qt.Key_Escape || k === Qt.Key_Backspace || k === Qt.Key_Back) ? "back"
+                       : k === Qt.Key_Space ? "play_pause"
+                       : (k === Qt.Key_Menu || k === Qt.Key_M) ? "move" : ""
+            if (action !== "") inputManager.triggerAction(action)
+        }
+    }
 
     // --- SCREEN SAVER STATE ---
     property bool screenSaverActive: false
@@ -293,6 +445,8 @@ Window {
         }
 
         onLoaded: {
+            root.knobItem = null
+            root.knobGrid = null
             item.forceActiveFocus()
             if (!root._startupNavigated) {
                 root._startupNavigated = true
@@ -338,7 +492,11 @@ Window {
         target: moduleLoader
         active: root.pointerEnabled
         suspended: idleTracker.mpvActive || idleTracker.scriptActive
-        onActivity: idleTracker.resetActivity()
+        onActivity: {
+            idleTracker.resetActivity()
+            // The pointer takes over from the knob.
+            if (root.knobItem) root.knobExit()
+        }
         interceptClick: function() {
             if (!root.screenSaverActive) return false
             root.dismissScreenSaver()
@@ -355,6 +513,8 @@ Window {
             // synchronous reset from stealing the key from QML.
             if (idleTracker.active && idleTracker.enabled) {
                 if (!screenSaverActive) {
+                    root.knobItem = null
+                    root.knobGrid = null
                     screenSaverOverlay.startLogos()
                     screenSaverActive = true
                     screenSaverOverlay.forceActiveFocus()

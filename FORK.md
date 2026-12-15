@@ -596,6 +596,8 @@ The Pi runs full KMS (`vc4-kms-v3d`) and picks its output at boot. Over SSH:
 240mp-display status   # which one is set, and which one the Pi booted on
 ```
 
+**Knob on tile screens.** In the 240-MWII interface, turning the knob on a screen of tiles steps through them one at a time, left to right: at the end of a row it goes to the first tile of the next row. Past the last tile it moves on to the screen's other buttons (SETTINGS on the home screen), then back round to the first tile; turning the other way goes backwards. Pressing the knob selects. Lists, settings and the ORIGINAL interface still move up and down a row per click, as before. The knob script marks its turns with an F24 key so the app can tell them from arrow keys; restart the knob script (or reboot) after updating.
+
 **Knob shortcut: hold the knob button for 8 seconds.** The Pi reboots on the other display (CRT to HDMI, or HDMI to CRT). It works with no picture, so it gets you back when the Pi has booted to a screen you can't see; wait for it to finish booting first. It runs `240mp-display toggle`, which you can also run yourself.
 
 **HDMI resolution.** By default HDMI mode adds **640x480** to the screen's modes, even when the screen (or a VGA adapter) doesn't list it. 240-MP still starts in the screen's preferred mode; the RetroArch tiles switch to 640x480 by themselves (see RetroArch above), for line-doubled 240p games on a VGA CRT. Pick another with `240mp-display hdmi 1280x720@60`, or `240mp-display hdmi native` to add none. The choice is remembered.
