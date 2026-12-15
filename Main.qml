@@ -300,10 +300,21 @@ Window {
         else if (moduleLoader.item) moduleLoader.item.forceActiveFocus()
     }
 
-    function knobStep(dir) {
-        if (!root.tilesUI || root.screenSaverActive
-                || idleTracker.mpvActive || idleTracker.scriptActive)
-            return false
+    // Typed, so C++ gets a plain bool back (an untyped function's result can
+    // arrive wrapped and read as false).
+    property int _knobLog: 0
+    function knobDecline(why) {
+        if (root._knobLog < 10) {
+            root._knobLog++
+            console.info("[knob] left as Up/Down: " + why)
+        }
+        return false
+    }
+    function knobStep(dir: int): bool {
+        if (!root.tilesUI) return knobDecline("ORIGINAL interface")
+        if (root.screenSaverActive) return knobDecline("screen saver")
+        if (idleTracker.mpvActive || idleTracker.scriptActive)
+            return knobDecline("video or script running")
         if (root.knobItem) {
             var g0 = root.knobGrid
             var bs = g0 ? knobButtons(g0) : []
@@ -321,8 +332,12 @@ Window {
             }
             return true
         }
+        // The focused item, or the nearest tiles above it (focus can sit on
+        // something inside the grid).
         var g = root.activeFocusItem
-        if (!knobIsTiles(g) || g.count === 0) return false
+        while (g && g !== moduleLoader && !knobIsTiles(g)) g = g.parent
+        if (!g || g === moduleLoader || g.count === 0)
+            return knobDecline("focus isn't on tiles (" + root.activeFocusItem + ")")
         if (g.currentIndex < 0) { g.currentIndex = 0; return true }
         var last = dir > 0 ? g.currentIndex >= g.count - 1 : g.currentIndex <= 0
         if (last) {

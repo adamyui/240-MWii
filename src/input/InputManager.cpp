@@ -1002,18 +1002,18 @@ bool InputManager::eventFilter(QObject *obj, QEvent *event) {
         const int slot = ke->key() == Qt::Key_Down ? 0 : 1;
         if (type == QEvent::KeyPress) {
             if (!ke->isAutoRepeat() && takeKnobPress(ke->key()) && windowActive()) {
-                QVariant handled;
+                bool handled = false;
                 const int dir = slot == 0 ? 1 : -1;
                 const bool called = QMetaObject::invokeMethod(
-                    m_window, "knobStep", Q_RETURN_ARG(QVariant, handled),
-                    Q_ARG(QVariant, QVariant(dir)));
+                    m_window, "knobStep", Q_RETURN_ARG(bool, handled),
+                    Q_ARG(int, dir));
                 if (m_knobLogCount < 10) {
                     ++m_knobLogCount;
                     qInfo("[input] knob turn %d: knobStep %s, %s", dir,
                           called ? "called" : "NOT callable",
-                          handled.toBool() ? "stepped a tile" : "left as Up/Down");
+                          handled ? "stepped a tile" : "left as Up/Down");
                 }
-                if (called && handled.toBool()) {
+                if (called && handled) {
                     m_knobSwallowRelease[slot] = true;
                     return true;
                 }
