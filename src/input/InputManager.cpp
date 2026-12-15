@@ -20,6 +20,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
+#include <time.h>
 #endif
 
 namespace {
@@ -96,6 +97,7 @@ InputManager::InputManager(const QString &dataRoot, AppCore *appCore, QObject *p
 
 #ifdef Q_OS_LINUX
     openConsumerControlDevice();
+    takeKnobPress(0);   // opens the knob's device now if it's there
 #endif
 
     // Watch the data dir (not the file) so input.cfg can appear later and so
@@ -119,6 +121,8 @@ InputManager::~InputManager() {
 #ifdef Q_OS_LINUX
     if (m_consumerFd >= 0)
         ::close(m_consumerFd);
+    if (m_knobFd >= 0)
+        ::close(m_knobFd);
 #endif
 }
 
@@ -451,6 +455,91 @@ void InputManager::openConsumerControlDevice() {
         ::close(fd);
     }
     qInfo("[input] no Consumer Control device found, remote's extra buttons (if any) won't be remappable");
+}
+
+// The knob script (scripts/240mp-knob.py) is a uinput keyboard named
+// "240mp-knob" whose turns are plain Up/Down, the same keys as the arrow keys,
+// and Qt doesn't say which device a key came from. So this reads the knob's
+// own /dev/input node too (read-only, no grab: everything else still gets its
+// keys) and remembers its recent Up/Down presses by kernel timestamp. A real
+// Up/Down reaching Qt is the knob's if the knob pressed that key within the
+// last half second and that press hasn't been claimed yet. The node is read
+// on demand here, since by the time the key has come through the compositor
+// to Qt the kernel has long queued it on our descriptor.
+bool InputManager::takeKnobPress(int qtKey) {
+#ifdef Q_OS_LINUX
+    if (m_knobFd < 0) {
+        // Not found (yet): the knob service may start after the app. Look
+        // again at most every 5 s.
+        if (m_knobScan.isValid() && m_knobScan.elapsed() < 5000)
+            return false;
+        m_knobScan.start();
+        QDir dir(QStringLiteral("/dev/input"));
+        const QStringList entries = dir.entryList(QStringList() << QStringLiteral("event*"), QDir::System);
+        for (const QString &entry : entries) {
+            const QString path = dir.filePath(entry);
+            const int fd = ::open(path.toUtf8().constData(), O_RDONLY | O_NONBLOCK);
+            if (fd < 0)
+                continue;
+            char name[256] = {0};
+            if (ioctl(fd, EVIOCGNAME(sizeof(name)), name) >= 0
+                && QString::fromUtf8(name) == QLatin1String("240mp-knob")) {
+                int clk = CLOCK_MONOTONIC;
+                ioctl(fd, EVIOCSCLOCKID, &clk);
+                m_knobFd = fd;
+                qInfo("[input] knob found: %s", qPrintable(path));
+                break;
+            }
+            ::close(fd);
+        }
+        if (m_knobFd < 0) {
+            static bool warned = false;
+            if (!warned) {
+                warned = true;
+                qInfo("[input] no 240mp-knob input device readable (missing, or no access to /dev/input)");
+            }
+            return false;
+        }
+        return false;   // its earlier presses are already gone; from the next turn on
+    }
+
+    struct input_event ev;
+    for (;;) {
+        const ssize_t n = ::read(m_knobFd, &ev, sizeof(ev));
+        if (n == ssize_t(sizeof(ev))) {
+            if (ev.type == EV_KEY && ev.value == 1 && (ev.code == KEY_UP || ev.code == KEY_DOWN))
+                m_knobPending.append({ int(ev.code),
+                                       qint64(ev.input_event_sec) * 1000 + ev.input_event_usec / 1000 });
+            continue;
+        }
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+            break;
+        ::close(m_knobFd);           // gone (service restarted): find it again later
+        m_knobFd = -1;
+        m_knobScan.invalidate();
+        m_knobPending.clear();
+        return false;
+    }
+
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    const qint64 nowMs = qint64(now.tv_sec) * 1000 + now.tv_nsec / 1000000;
+    while (!m_knobPending.isEmpty() && nowMs - m_knobPending.first().second > 500)
+        m_knobPending.removeFirst();
+    const int code = qtKey == Qt::Key_Down ? KEY_DOWN : KEY_UP;
+    for (int i = 0; i < m_knobPending.size(); ++i) {
+        if (m_knobPending[i].first == code) {
+            m_knobPending.removeAt(i);
+            return true;
+        }
+    }
+    return false;
+#else
+    Q_UNUSED(qtKey)
+    return false;
+#endif
 }
 
 void InputManager::onConsumerControlReadable() {
@@ -904,30 +993,27 @@ bool InputManager::eventFilter(QObject *obj, QEvent *event) {
     if (type == QEvent::KeyPress && !synthetic)
         setLastInputDevice(QStringLiteral("keyboard"));
 
-    // 240-MWii front-panel knob. scripts/240mp-knob.py taps F24 just before
-    // the Up/Down of each turn. F24 itself is swallowed; the Up/Down after it
-    // is offered to Main.qml's knobStep(), which in the tile interface walks
-    // the tiles in reading order (and on to the screen's buttons). When it
-    // declines (ORIGINAL interface, a list, a video playing) the key goes on
-    // as the plain Up/Down it always was. Outside the app (mpv with OS focus,
-    // RetroArch) F24 is unbound, so the knob behaves exactly as before.
-    if (!synthetic && (ke->key() == Qt::Key_F24 || ke->nativeScanCode() == 202)) {
-        if (type == QEvent::KeyPress && !ke->isAutoRepeat())
-            m_knobMark.start();
-        return true;
-    }
+    // 240-MWii front-panel knob. A real Up/Down press that came from the
+    // knob (see takeKnobPress) is offered to Main.qml's knobStep(), which in
+    // the tile interface walks the tiles in reading order (and on to the
+    // screen's buttons). When it declines (ORIGINAL interface, a list, a
+    // video playing) the key goes on as the plain Up/Down it always was.
     if (!synthetic && (ke->key() == Qt::Key_Down || ke->key() == Qt::Key_Up)) {
         const int slot = ke->key() == Qt::Key_Down ? 0 : 1;
         if (type == QEvent::KeyPress) {
-            const bool fromKnob = m_knobMark.isValid() && m_knobMark.elapsed() < 250;
-            m_knobMark.invalidate();
-            if (fromKnob && windowActive()) {
+            if (!ke->isAutoRepeat() && takeKnobPress(ke->key()) && windowActive()) {
                 QVariant handled;
                 const int dir = slot == 0 ? 1 : -1;
-                if (QMetaObject::invokeMethod(m_window, "knobStep",
-                                              Q_RETURN_ARG(QVariant, handled),
-                                              Q_ARG(QVariant, QVariant(dir)))
-                    && handled.toBool()) {
+                const bool called = QMetaObject::invokeMethod(
+                    m_window, "knobStep", Q_RETURN_ARG(QVariant, handled),
+                    Q_ARG(QVariant, QVariant(dir)));
+                if (m_knobLogCount < 10) {
+                    ++m_knobLogCount;
+                    qInfo("[input] knob turn %d: knobStep %s, %s", dir,
+                          called ? "called" : "NOT callable",
+                          handled.toBool() ? "stepped a tile" : "left as Up/Down");
+                }
+                if (called && handled.toBool()) {
                     m_knobSwallowRelease[slot] = true;
                     return true;
                 }

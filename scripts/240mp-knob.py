@@ -5,10 +5,9 @@ Keep holding for 8 seconds = reboot on the other display (CRT <-> HDMI),
 via `240mp-display toggle`. Works with no picture, so it gets you back when
 the Pi has booted to a screen you can't see.
 
-Each turn sends F24 first, then Up/Down. F24 marks the Up/Down as the knob's:
-in the 240-MWii tile interface the app then steps through the tiles left to
-right (and on to buttons like SETTINGS) instead of moving a row. Everything
-else ignores F24, so lists, mpv and RetroArch see the same Up/Down as ever."""
+The app reads this device ("240mp-knob") itself too, to tell knob turns from
+arrow keys: in the 240-MWii tile interface a turn steps through the tiles left
+to right (and on to buttons like SETTINGS) instead of moving a row."""
 import os
 import subprocess
 import threading
@@ -20,12 +19,11 @@ from evdev import UInput, ecodes as e
 PIN_A, PIN_B = 17, 27
 PIN_SW = 22
 CW_KEY, CCW_KEY = e.KEY_DOWN, e.KEY_UP
-KNOB_MARK = e.KEY_F24     # sent before each turn's key (see above)
 HOLD_SECONDS = 0.8         # hold this long for "Back"
 TOGGLE_SECONDS = 8.0       # keep holding this long to switch CRT <-> HDMI
 
 # Advertise a full set of keys so the system treats this as a real keyboard
-ui = UInput({e.EV_KEY: list(range(1, 128)) + [KNOB_MARK]}, name="240mp-knob")
+ui = UInput({e.EV_KEY: list(range(1, 128))}, name="240mp-knob")
 
 
 def tap(key):
@@ -33,14 +31,9 @@ def tap(key):
     ui.write(e.EV_KEY, key, 0); ui.syn()
 
 
-def turn(key):
-    tap(KNOB_MARK)
-    tap(key)
-
-
 knob = RotaryEncoder(PIN_A, PIN_B, max_steps=0)
-knob.when_rotated_clockwise = lambda: turn(CW_KEY)
-knob.when_rotated_counter_clockwise = lambda: turn(CCW_KEY)
+knob.when_rotated_clockwise = lambda: tap(CW_KEY)
+knob.when_rotated_counter_clockwise = lambda: tap(CCW_KEY)
 
 button = Button(PIN_SW, hold_time=HOLD_SECONDS, bounce_time=0.05)
 held = False

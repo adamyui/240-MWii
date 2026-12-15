@@ -115,6 +115,9 @@ private:
 #ifdef Q_OS_LINUX
     void openConsumerControlDevice();
 #endif
+    // 240-MWii knob: was this real Up/Down press a turn of the front-panel
+    // knob (the "240mp-knob" uinput device) rather than an arrow key?
+    bool takeKnobPress(int qtKey);
     static QString evdevKeyName(int linuxCode);
     static QString mouseButtonName(int qtButton);
     void noteActiveController(SDL_JoystickID which);
@@ -171,10 +174,14 @@ private:
     QSet<Action> m_heldActions;
     bool m_remapCapture = false;                     // see setRemapCapture()
 
-    // 240-MWii knob: started by the marker key the knob script taps before
-    // each turn, so the Up/Down right after it is known to be a knob turn.
-    QElapsedTimer m_knobMark;
+    // 240-MWii knob: see takeKnobPress().
     bool m_knobSwallowRelease[2] = {false, false};   // [0] Down, [1] Up
+    int m_knobLogCount = 0;
+#ifdef Q_OS_LINUX
+    int m_knobFd = -1;
+    QElapsedTimer m_knobScan;                        // last search for the device
+    QList<QPair<int, qint64>> m_knobPending;         // (KEY_UP/DOWN, monotonic ms)
+#endif
 
 #ifdef Q_OS_LINUX
     int m_consumerFd = -1;
