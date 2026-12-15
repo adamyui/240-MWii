@@ -843,10 +843,11 @@ QStringList MpvController::screensaverColors() const {
 
     // Built-in themes' primary (text) colors, in Main.qml's theme order, then
     // any custom schemes'. Same rules as Main.qml's screenSaverPalette():
-    // de-duplicated, near-black (T-120's) skipped — invisible on black.
+    // de-duplicated, near-black (T-120's) skipped — invisible on black — and
+    // the gray theme text swapped for neon pink.
     QStringList candidates = {
         "#FFFFFF", "#FFFFFF", "#FFFFFF", "#4AF626", "#000000",
-        "#FFB000", "#FFFFFF", "#8FF4FF", "#BFBFBF",
+        "#FFB000", "#FFFFFF", "#8FF4FF", "#FF2EC4",   // gray #BFBFBF -> pink
     };
     const QVariantMap customs = m_appCore->getCustomColorSchemes();
     for (const QVariant &v : customs)
@@ -857,6 +858,7 @@ QStringList MpvController::screensaverColors() const {
     QStringList out;
     for (QString c : candidates) {
         c = c.trimmed().toUpper();
+        if (c == QLatin1String("#BFBFBF")) c = QStringLiteral("#FF2EC4");
         if (!hex.match(c).hasMatch()) continue;
         c = c.mid(1);
         if (out.contains(c)) continue;

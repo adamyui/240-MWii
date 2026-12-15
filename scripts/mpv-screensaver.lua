@@ -15,11 +15,11 @@ local SPEED = 2
 
 -- Screen Saver Style COLOR: '/'-separated RRGGBB list (every theme's text
 -- color, from MpvController::screensaverColors). Empty = classic white logo.
--- Like Main.qml: another logo splits off every SPLIT_SEC, up to MAX_LOGOS;
--- each is randomly the tape or the TV Guide TV, and jumps to the next color
--- whenever it hits an edge.
+-- Like Main.qml: the first logo is randomly the tape or the TV Guide TV, and
+-- after SPLIT_SEC the other one splits off it (one of each); each jumps to the
+-- next color whenever it hits an edge.
 local SPLIT_SEC = 20.0
-local MAX_LOGOS = 4
+local MAX_LOGOS = 2
 local COLORS = {}
 for hex in string.gmatch(mp.get_opt("screensaver_colors") or "", "[^/]+") do
     if hex:match("^%x%x%x%x%x%x$") then
@@ -227,7 +227,7 @@ anim_timer = mp.add_periodic_timer(0.016, function()
         logos[#logos + 1] = {
             x = p.x, y = p.y, vx = -p.vx,
             vy = p.vy * (0.8 + math.random() * 0.4),
-            kind = random_kind(), ci = p.ci % #COLORS + 1,
+            kind = (p.kind == "tv") and "tape" or "tv", ci = p.ci % #COLORS + 1,
             -- Starts on top of its parent: passes through other logos until
             -- it's clear of them all.
             ghost = true,

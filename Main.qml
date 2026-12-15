@@ -368,11 +368,12 @@ Window {
 
     // Every theme's text color, built-ins plus custom ones, in theme order and
     // de-duplicated. Near-black text (T-120's) is skipped: it would vanish on
-    // the saver's black background.
+    // the saver's black background. The gray theme text becomes neon pink.
     function screenSaverPalette() {
         var out = []
         for (var name in root.allThemes) {
             var c = String(root.allThemes[name].primary || "").toUpperCase()
+            if (c === "#BFBFBF") c = "#FF2EC4"
             if (!/^#[0-9A-F]{6}$/.test(c) || out.indexOf(c) >= 0) continue
             var r = parseInt(c.substr(1, 2), 16), g = parseInt(c.substr(3, 2), 16),
                 b = parseInt(c.substr(5, 2), 16)
@@ -538,9 +539,9 @@ Window {
         }
 
         // Bouncing logos — classic DVD player screen saver. CLASSIC shows one
-        // white tape logo. COLOR starts with one and splits off another every
-        // splitMs (up to maxLogos); each is randomly the tape or the TV Guide
-        // TV, and jumps to the next theme text color whenever it hits an edge.
+        // white tape logo. COLOR starts with one (randomly the tape or the TV
+        // Guide TV) and after splitMs splits off the other one, so there's
+        // one of each; each jumps to the next theme text color whenever it hits an edge.
         Repeater {
             id: logos
             model: screenSaverOverlay.maxLogos
@@ -588,7 +589,7 @@ Window {
             }
         }
 
-        property int maxLogos: 4
+        property int maxLogos: 2
         property int logoCount: 1
         property int splitMs: 20000
         property var tints: ["#FFFFFF"]
@@ -611,7 +612,7 @@ Window {
             l.setTint(Math.floor(Math.random() * tints.length))
         }
 
-        // COLOR: the newest logo splits — the new one (tape or TV, at random)
+        // COLOR: the logo splits — the new one (the other of tape / TV)
         // starts on top of it and heads off the other way horizontally, one
         // color step ahead.
         Timer {
@@ -628,7 +629,7 @@ Window {
                 child.y = parentLogo.y
                 child.vx = -parentLogo.vx
                 child.vy = parentLogo.vy * (0.8 + Math.random() * 0.4)
-                child.tv = Math.random() < 0.5
+                child.tv = !parentLogo.tv
                 child.ghost = true
                 child.setTint(parentLogo.tintIdx + 1)
                 o.logoCount = o.logoCount + 1
