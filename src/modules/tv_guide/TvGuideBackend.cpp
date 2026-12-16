@@ -508,18 +508,34 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
         return b;
     };
 
-    // Fill [from, to) with random bumpers (the last one stops at `to`). With
-    // no bumpers, the time stays blank: the previous airing's slot covers it.
+    // Fill [from, to) with random bumpers, whole ones only: none is cut off
+    // by the next program. When the next one from the bag doesn't fit, a
+    // later one in the bag that does takes its turn; when none fits, what's
+    // left (shorter than any bumper still in the bag) stays blank, shown as
+    // a black screen: the previous airing's slot covers it. With no bumpers
+    // at all, the whole stretch is blank.
     auto fill = [&](qint64 from, qint64 to, int group, bool block) {
         if (from >= to) return;
-        if (fillPool.isEmpty()) {
-            if (!out.isEmpty()) out.last().slotEnd = to;
-            return;
-        }
         qint64 cur = from;
-        for (int guard = 0; cur < to && guard < 2000; ++guard) {
-            const int b = takeBumper();
-            const qint64 end = std::min(cur + m_videos[b].durMs, to);
+        for (int guard = 0; !fillPool.isEmpty() && cur < to && guard < 2000; ++guard) {
+            peekBumper();                          // refills the bag if it's used up
+            int pick = -1;
+            for (int j = fillPos; j < fillBag.size(); ++j)
+                if (cur + m_videos[fillBag[j]].durMs <= to) { pick = j; break; }
+            int b = -1;
+            if (pick >= 0) {
+                std::swap(fillBag[fillPos], fillBag[pick]);
+                b = takeBumper();
+            } else if (fillPos > 0) {
+                // Only the long ones are left in this round of the bag: any
+                // bumper that fits (at random), the bag left as it is.
+                const QVector<int> any = shuffled(fillPool, lastFill);
+                for (int c : any)
+                    if (cur + m_videos[c].durMs <= to) { b = c; break; }
+                if (b >= 0) lastFill = b;
+            }
+            if (b < 0) break;
+            const qint64 end = cur + m_videos[b].durMs;
             out.append(Airing{ cur, end, end, b, group, true, block });
             cur = end;
         }
@@ -735,6 +751,8 @@ QVariantMap TvGuideBackend::airingAt(int channel, double atMsD) {
     r["start"]     = double(a.start);
     r["playEnd"]   = double(a.playEnd);
     r["slotEnd"]   = double(a.slotEnd);
+    // Blank time after this airing, before the next program.
+    r["gapMs"]     = double(a.slotEnd - a.playEnd);
     // Positions in the file (the second half of a split program starts
     // mid-file): where to start, and where to stop (mpv --end is absolute).
     r["offsetSec"] = double(at - a.start + a.seek) / 1000.0;
@@ -743,6 +761,9 @@ QVariantMap TvGuideBackend::airingAt(int channel, double atMsD) {
     r["programTitle"] = progTitle;
     r["programStart"] = double(day[f].start);
     r["programEnd"]   = double(day[l].slotEnd);
+    // Where the program's last video stops (before any blank time at the
+    // end of its slot): the EDL run ends here.
+    r["runEnd"]       = double(day[l].playEnd);
 
     // The rest of this program as one mpv EDL timeline: what's airing now
     // (from the live offset) plus the bumpers after it (and, for a program

@@ -20,6 +20,11 @@ FocusScope {
     property var airing: ({})
     property bool playing: false
     property bool standby: false
+    // A short gap before the next program (the bumpers that fit didn't fill
+    // the break to the second): just a black screen, like the station's
+    // dead air, rather than the STAND BY card.
+    readonly property bool blackGap: standby && airing.valid === true && airing.blank === true
+                                     && (airing.gapMs || 0) <= 300000
     property double now: Date.now()
     property double lastPlayEnd: 0     // never re-air the tail of what just ended
     property int failures: 0
@@ -65,7 +70,9 @@ FocusScope {
         notice = ""
         // With an EDL the rest of the program (and its bumpers) is one run.
         startTimer.asRun = useEdl && (a.edl || "") !== ""
-        lastPlayEnd = startTimer.asRun ? a.programEnd : a.playEnd
+        // The run's end, not the slot's: blank time left at the end of the
+        // slot then shows as black until the next program.
+        lastPlayEnd = startTimer.asRun ? a.runEnd : a.playEnd
         startTimer.pending = a
         startTimer.restart()
     }
@@ -349,9 +356,10 @@ FocusScope {
     // ── Stand by / tuning card ──────────────────────────────────────────────
     Rectangle {
         anchors.fill: parent
-        color: root.surfaceColor
+        color: watchRoot.blackGap ? "black" : root.surfaceColor
 
         Column {
+            visible: !watchRoot.blackGap || watchRoot.miniOpen
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: parent.verticalCenter
             // Up out of the way while the mini guide is open.
@@ -429,7 +437,7 @@ FocusScope {
         }
 
         Text {
-            visible: !watchRoot.miniOpen
+            visible: !watchRoot.miniOpen && !watchRoot.blackGap
             text: root.hints.back + ":GUIDE  DOWN:CHANNELS  CH+/CH-:CHANNEL"
             color: root.tertiaryColor
             font.family: root.globalFont
