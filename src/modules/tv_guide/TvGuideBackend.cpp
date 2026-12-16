@@ -1400,6 +1400,22 @@ static const QStringList kAudioExts = {
 };
 
 // A toggle from the TV Guide's settings ("ON"/"OFF", or a bool).
+// Volume Leveling: evens out the jumps between shows, commercials and
+// bumpers, which come from all over and were mixed to different levels.
+// dynaudnorm raises quiet passages and lowers loud ones gradually (250 ms
+// frames, smoothed over 11 of them, about 2.75 s; it looks that far ahead,
+// so a loud commercial is turned down as it starts), at most 8x gain so
+// near-silence isn't pumped up into hiss. A limiter after it catches the
+// odd sharp peak. Appended (--af-append) so a user's own --af in mpv.conf
+// still applies.
+QStringList TvGuideBackend::volumeLevelingArgs() const {
+    if (!moduleToggle("volume_leveling", true)) return {};
+    return {
+        QStringLiteral("--af-append=lavfi=[dynaudnorm=f=250:g=11:p=0.9:m=8]"),
+        QStringLiteral("--af-append=lavfi=[alimiter=limit=0.9:level=0]"),
+    };
+}
+
 bool TvGuideBackend::moduleToggle(const char *key, bool def) const {
     QFile f(m_dataRoot + "/config.json");
     if (!f.open(QIODevice::ReadOnly)) return def;

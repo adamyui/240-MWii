@@ -99,6 +99,8 @@ public:
 
     // Grab a frame of what's airing right now (ffmpeg) → previewReady.
     Q_INVOKABLE void requestPreview(int channel);
+    // mpv arguments for Volume Leveling (empty when it's OFF).
+    Q_INVOKABLE QStringList volumeLevelingArgs() const;
 
     // ── Jellyfin sources ──
     // Every channel name (folders + Jellyfin-only): [{ name, sources, folder }]

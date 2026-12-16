@@ -46,6 +46,13 @@
       ]
     },
     {
+      "key": "volume_leveling",
+      "label": "Volume Leveling",
+      "type": "toggle",
+      "default": "ON",
+      "description": "Evens out loud and quiet shows, commercials\nand bumpers (the jumps between them)"
+    },
+    {
       "key": "jellyfin_sources",
       "label": "TV Guide Sources",
       "type": "view",

@@ -536,6 +536,16 @@ schedule stays the same: those programs show COULD NOT PLAY THIS PROGRAM until
 the server is back. Use Re-roll for a new schedule. Sources are saved
 in `tv_guide_sources.json` in the data folder.
 
+### Volume Leveling
+
+**Settings → TV Guide → Volume Leveling** (ON by default) evens out the volume
+jumps between shows, commercials and bumpers. mpv runs the TV Guide's audio
+through ffmpeg's `dynaudnorm`, which turns quiet passages up and loud ones down
+over a couple of seconds (looking about that far ahead, so a loud commercial
+is turned down as it starts), then a limiter for sudden peaks. It applies to
+the TV Guide only; other modules play as recorded. Turn it OFF if a show's
+quiet scenes sound pumped up.
+
 ### Guide music
 
 Music plays while the guide grid is on screen, like the old cable guide
