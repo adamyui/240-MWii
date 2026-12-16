@@ -461,10 +461,12 @@ By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
   **30-minute blocks**, and bumpers fill the end of each block.
 - **Around midnight** only videos that finish by midnight are picked.
 - The bumpers after a program (and at the end of a shorts block) are whole
-  ones too: as many as fit before the next program starts, picking another
-  from the bag when the next one is too long. The few seconds left over show
-  as a **black screen**, so the next program starts on time and no bumper is
-  cut off.
+  ones too, and the last 10 minutes before the next program get the
+  combination of bumpers that fills them most exactly: a long one bookended
+  by short ones, several short ones in place of a long one, whatever comes
+  closest without running over. Only the seconds no combination can fill are
+  left, shown as a **black screen**, so the next program starts on time and
+  no bumper is cut off.
 - A channel with **no bumpers** shows STAND BY in the gaps instead (any blank
   stretch over 5 minutes does).
 - In the guide, bumpers count as part of the program before them. While

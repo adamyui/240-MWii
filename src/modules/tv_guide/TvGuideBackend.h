@@ -266,6 +266,7 @@ private:
     static constexpr qint64 kCableStepMs = 5LL * 60 * 1000;   // cable-style slots round to this
     static constexpr qint64 kMaxBreakMs = 4LL * 60 * 1000;    // longest ad break inside a show
     static constexpr qint64 kTailMs     = 2LL * 60 * 1000;    // bumpers kept for after a show
+    static constexpr qint64 kExactFillMs = 10LL * 60 * 1000;  // best-fit bumpers into the last this-much of a gap
     static constexpr qint64 kShortMs    = 12LL * 60 * 1000;   // shorter → 30-min blocks
     static constexpr int    kMaxProbes  = 2;
 };

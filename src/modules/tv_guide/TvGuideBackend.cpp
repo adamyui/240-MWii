@@ -508,16 +508,59 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
         return b;
     };
 
+    // The bumpers (each at most once) that together come closest to `room`
+    // without going over, in random order: a 0/1 knapsack over whole
+    // seconds. Bumpers are tried in a shuffled order, so which of several
+    // equally good sets wins changes from break to break.
+    auto bestFit = [&](qint64 room) -> QVector<int> {
+        const int secs = int(room / 1000);
+        if (secs <= 0) return {};
+        const QVector<int> cand = shuffled(fillPool, lastFill);
+        QVector<int> via(secs + 1, -1);            // sum → candidate that first reached it
+        QVector<char> reach(secs + 1, 0);
+        reach[0] = 1;
+        for (int c = 0; c < cand.size(); ++c) {
+            const int d = int((m_videos[cand[c]].durMs + 999) / 1000);
+            if (d <= 0 || d > secs) continue;
+            for (int s = secs; s >= d; --s)
+                if (!reach[s] && reach[s - d]) { reach[s] = 1; via[s] = c; }
+        }
+        int best = secs;
+        while (best > 0 && !reach[best]) --best;
+        QVector<int> picks;
+        for (int s = best; s > 0; ) {
+            const int c = via[s];
+            picks << cand[c];
+            s -= int((m_videos[cand[c]].durMs + 999) / 1000);
+        }
+        return shuffled(picks, lastFill);
+    };
+
     // Fill [from, to) with random bumpers, whole ones only: none is cut off
-    // by the next program. When the next one from the bag doesn't fit, a
-    // later one in the bag that does takes its turn; when none fits, what's
-    // left (shorter than any bumper still in the bag) stays blank, shown as
-    // a black screen: the previous airing's slot covers it. With no bumpers
-    // at all, the whole stretch is blank.
+    // by the next program. Bumpers come from the shuffle-bag (a later one
+    // that fits when the next is too long) until the last few minutes; those
+    // get the set of bumpers that fills them most exactly (bestFit), short
+    // ones bookending long ones. What's left after that (only the seconds no
+    // combination of the channel's bumpers can fill) stays blank, shown as a
+    // black screen: the previous airing's slot covers it. With no bumpers at
+    // all, the whole stretch is blank.
     auto fill = [&](qint64 from, qint64 to, int group, bool block) {
         if (from >= to) return;
         qint64 cur = from;
         for (int guard = 0; !fillPool.isEmpty() && cur < to && guard < 2000; ++guard) {
+            if (to - cur <= kExactFillMs) {
+                // Each bumper at most once per set; a channel with too few to
+                // fill the time goes round again with another set.
+                const QVector<int> set = bestFit(to - cur);
+                if (set.isEmpty()) break;
+                for (int b : set) {
+                    const qint64 end = cur + m_videos[b].durMs;
+                    out.append(Airing{ cur, end, end, b, group, true, block });
+                    cur = end;
+                    lastFill = b;
+                }
+                continue;
+            }
             peekBumper();                          // refills the bag if it's used up
             int pick = -1;
             for (int j = fillPos; j < fillBag.size(); ++j)
