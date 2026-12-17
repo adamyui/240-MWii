@@ -6,7 +6,10 @@ import Components
 // Blank time (a program shorter than its slot) shows a STAND BY card with a
 // countdown. Back returns to the guide.
 // CH+/CH- on a remote (or PageUp/PageDown), LB/RB on a pad: change channel,
-// with the channel number top-right for a second, like a cable box.
+// with the channel number top-right for a second, like a cable box, over
+// static until the new channel's picture comes in. Left: back to the last
+// channel. Up: the program info card (with CROP). Down: the mini guide.
+// Live TV: no pause, seek or stop; Back returns to the guide.
 FocusScope {
     id: watchRoot
 
@@ -16,6 +19,7 @@ FocusScope {
     property int channel: navParams.channel || 0
     property string channelName: navParams.channelName || ""
     property bool announce: true        // show the channel number on the next start
+    property int lastChannel: -1        // Left flips back to it
 
     property var airing: ({})
     property bool playing: false
@@ -25,6 +29,11 @@ FocusScope {
     // dead air, rather than the STAND BY card.
     readonly property bool blackGap: standby && airing.valid === true && airing.blank === true
                                      && (airing.gapMs || 0) <= 300000
+    // Waiting for a video to start (no notice, not standing by).
+    readonly property bool tuning: !standby && notice === ""
+    // …after a channel change: static until mpv takes over (mpv-status.lua
+    // carries the static on until the first frame).
+    readonly property bool tuningStatic: tuning && announce
     property double now: Date.now()
     property double lastPlayEnd: 0     // never re-air the tail of what just ended
     property int failures: 0
@@ -92,6 +101,7 @@ FocusScope {
         playing = false                 // the old player's end is ignored
         retuneTimer.stop()
         startTimer.stop()
+        if (index !== channel) lastChannel = channel
         channel = index
         channelName = list[channel].name
         lastPlayEnd = 0
@@ -102,6 +112,61 @@ FocusScope {
         // Nothing to start (stand by): stop the old channel's video.
         // (Starting a new one replaces it by itself.)
         if (wasPlaying && !startTimer.running) mpvController.stop()
+    }
+
+    // ── Program info card (Up while watching) ───────────────────────────────
+    // Drawn by mpv-status.lua over the video; Select toggles CROP, Up / Back
+    // close it, and it closes by itself after 8 s.
+    property bool infoOpen: false
+
+    function showInfo() {
+        if (!playing) return
+        var a = airing
+        var episode = a.bumper ? "" : (a.episode || "")
+        if (episode !== "" && episode.toUpperCase() === (a.programTitle || "").toUpperCase()) episode = ""
+        mpvController.scriptMessage([ "tvguide-info", JSON.stringify({
+            num: "CH " + (channel + 1), name: channelName,
+            title: a.programTitle || a.title || "", subtitle: episode,
+            start: a.programStart || 0, end: a.programEnd || 0,
+            next: a.nextTitle || "", nextTime: a.nextStart ? fmtTime(a.nextStart) : "",
+            crop: !mpvController.cropButtonHidden(),
+            hint: (mpvController.cropButtonHidden() ? "" : root.hints.select + ":CROP  ")
+                  + root.hints.back + ":CLOSE",
+            colors: { bg: String(root.surfaceColor), acc: String(root.accentColor),
+                      text: String(root.primaryColor), sec: String(root.secondaryColor),
+                      dim: String(root.tertiaryColor) } }) ])
+        infoTimer.restart()
+    }
+    function openInfo() {
+        if (!playing) return
+        if (miniOpen) closeMini()
+        infoOpen = true
+        showInfo()
+    }
+    function closeInfo() {
+        if (!infoOpen) return
+        infoOpen = false
+        infoTimer.stop()
+        if (playing) mpvController.scriptMessage([ "tvguide-info-hide" ])
+    }
+    Timer { id: infoTimer; interval: 8000; onTriggered: watchRoot.closeInfo() }
+
+    // While open: Select = CROP, Up / Back = close; other keys close it and
+    // carry on as usual.
+    function infoKey(event) {
+        var k = event.key
+        if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
+            if (!event.isAutoRepeat && !mpvController.cropButtonHidden())
+                mpvController.scriptMessage([ "tvguide-crop" ])
+            infoTimer.restart()
+            return true
+        }
+        if (k === Qt.Key_Up || k === Qt.Key_Escape || k === Qt.Key_Back || k === Qt.Key_Backspace) {
+            if (!event.isAutoRepeat) closeInfo()
+            return true
+        }
+        closeInfo()
+        return false
     }
 
     // ── Mini guide (Down while watching) ────────────────────────────────────
@@ -176,6 +241,7 @@ FocusScope {
 
     function openMini() {
         if (tvGuideBackend.channels().length === 0) return
+        closeInfo()
         miniSel = channel
         miniOpen = true
         showMini()
@@ -248,6 +314,7 @@ FocusScope {
         onTriggered: {
             var a = pending
             watchRoot.playing = true
+            watchRoot.infoOpen = false     // a new mpv starts without the card
             watchRoot.miniSent = false   // a new mpv: the mini guide goes again once it's up
             // mpv-status.lua shows the number top-right and the name top-left
             // for 1 s instead of LOADING.
@@ -263,7 +330,7 @@ FocusScope {
                 // The EDL already starts at the live offset and ends at the
                 // program's last bumper.
                 mpvController.loadAndPlay(a.edl, 0, 0, -2, [], [], false, -1, 0.0, "",
-                                          false, "", false, [], 0.0, false,
+                                          false, "tvguide", false, [], 0.0, false,
                                           [ "--force-media-title=" + (a.programTitle || a.title),
                                             "--script-opts-append=osc-show-title=yes" ].concat(badge)
                                                                                       .concat(a.cropArgs || [])
@@ -271,7 +338,7 @@ FocusScope {
                                           jfToken)
             } else {
                 mpvController.loadAndPlay(a.file, a.offsetSec, 0, -2, [], [], false, -1, 0.0, "",
-                                          false, "", false, [], 0.0, false,
+                                          false, "tvguide", false, [], 0.0, false,
                                           [ "--end=" + a.playSec.toFixed(1),
                                             "--force-media-title=" + a.title,
                                             "--script-opts-append=osc-show-title=yes" ].concat(badge)
@@ -322,6 +389,22 @@ FocusScope {
             event.accepted = true
             return
         }
+        if (watchRoot.infoOpen && watchRoot.infoKey(event)) {
+            event.accepted = true
+            return
+        }
+        if (event.key === Qt.Key_Up && !event.isAutoRepeat && watchRoot.playing) {
+            watchRoot.openInfo()
+            event.accepted = true
+            return
+        }
+        if (event.key === Qt.Key_Left) {
+            if (!event.isAutoRepeat && watchRoot.lastChannel >= 0
+                    && watchRoot.lastChannel < tvGuideBackend.channels().length)
+                watchRoot.tuneChannel(watchRoot.lastChannel)
+            event.accepted = true
+            return
+        }
         if (event.key === Qt.Key_Down && !watchRoot.miniOpen) {
             if (!event.isAutoRepeat) watchRoot.openMini()
             event.accepted = true
@@ -342,24 +425,38 @@ FocusScope {
             }
             return
         }
-        var map = {}
-        map[Qt.Key_Escape] = "ESC"; map[Qt.Key_Back] = "ESC"; map[Qt.Key_Backspace] = "BS"
-        map[Qt.Key_Up] = "UP"; map[Qt.Key_Down] = "DOWN"
-        map[Qt.Key_Left] = "LEFT"; map[Qt.Key_Right] = "RIGHT"
-        map[Qt.Key_Space] = "SPACE"; map[Qt.Key_Return] = "ENTER"; map[Qt.Key_Enter] = "ENTER"
-        if (map[event.key] !== undefined) {
-            mpvController.sendKey(map[event.key])
+        // Live TV: no pause / seek / stop. Back leaves for the guide.
+        if (event.key === Qt.Key_Escape || event.key === Qt.Key_Back || event.key === Qt.Key_Backspace) {
+            if (!event.isAutoRepeat) {
+                retuneTimer.stop()
+                startTimer.stop()
+                watchRoot.playing = false
+                mpvController.stop()
+                goBack()
+            }
             event.accepted = true
+            return
         }
+        if (event.key === Qt.Key_Right || event.key === Qt.Key_Space
+                || event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+            event.accepted = true
     }
 
     // ── Stand by / tuning card ──────────────────────────────────────────────
     Rectangle {
         anchors.fill: parent
-        color: watchRoot.blackGap ? "black" : root.surfaceColor
+        color: (watchRoot.blackGap || watchRoot.tuning) ? "black" : root.surfaceColor
+
+        // Tuning in a channel: static (the channel number and name are drawn
+        // over it below). Between programs on the same channel it's just
+        // black until the picture comes in, like a real broadcast.
+        TvStatic {
+            anchors.fill: parent
+            visible: watchRoot.tuningStatic && !watchRoot.miniOpen
+        }
 
         Column {
-            visible: !watchRoot.blackGap || watchRoot.miniOpen
+            visible: (!watchRoot.blackGap && !watchRoot.tuning) || watchRoot.miniOpen
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: parent.verticalCenter
             // Up out of the way while the mini guide is open.
@@ -379,8 +476,8 @@ FocusScope {
             Text {
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                text: watchRoot.notice !== "" ? watchRoot.notice
-                      : (watchRoot.standby ? "STAND BY" : "TUNING...")
+                visible: watchRoot.notice !== "" || watchRoot.standby
+                text: watchRoot.notice !== "" ? watchRoot.notice : "STAND BY"
                 color: root.primaryColor
                 font.family: root.globalFont
                 font.pixelSize: root.sh * 0.07
@@ -421,8 +518,10 @@ FocusScope {
         }
         Text {
             id: channelBadge
-            function flash() { visible = true; badgeTimer.restart() }
-            visible: false
+            // Up for a second after a change, and the whole time static shows.
+            property bool flashing: false
+            function flash() { flashing = true; badgeTimer.restart() }
+            visible: flashing || (watchRoot.tuningStatic && !watchRoot.miniOpen)
             text: String(watchRoot.channel + 1)
             color: "white"
             style: Text.Outline
@@ -433,12 +532,12 @@ FocusScope {
             anchors.right: parent.right
             anchors.topMargin: root.sh * 0.09
             anchors.rightMargin: root.sw * 0.10
-            Timer { id: badgeTimer; interval: 1000; onTriggered: channelBadge.visible = false }
+            Timer { id: badgeTimer; interval: 1000; onTriggered: channelBadge.flashing = false }
         }
 
         Text {
-            visible: !watchRoot.miniOpen && !watchRoot.blackGap
-            text: root.hints.back + ":GUIDE  DOWN:CHANNELS  CH+/CH-:CHANNEL"
+            visible: !watchRoot.miniOpen && !watchRoot.blackGap && !watchRoot.tuning
+            text: root.hints.back + ":GUIDE  DOWN:CHANNELS  LEFT:LAST CH  CH+/CH-:CHANNEL"
             color: root.tertiaryColor
             font.family: root.globalFont
             anchors.bottom: parent.bottom

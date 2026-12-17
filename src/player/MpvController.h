@@ -64,6 +64,9 @@ public:
     // Pi 3 DRM-overlay path). Settings uses this to show the "Smooth Playback"
     // toggle only where the smoothness-vs-crop trade-off actually exists.
     Q_INVOKABLE bool hasSmoothPlaybackTradeoff() const;
+    // True where --panscan would blank the video (see cropUnavailable()):
+    // the TV Guide info card leaves its CROP button out.
+    Q_INVOKABLE bool cropButtonHidden() const { return cropUnavailable(); }
 
     // Which display fullscreen playback should open on, matching the UI's
     // app-level "display_index" (index into QGuiApplication::screens(), plus

@@ -23,6 +23,12 @@ local state = {
     show_play = false,
 }
 
+-- TV Guide (script-opt tvguide=1): live TV, so no LOADING, play or pause
+-- icons (it never pauses); a program just cuts in. BUFFERING still shows
+-- for a stall mid-program. A channel change shows static (snow) under the
+-- channel number until the picture arrives.
+local tvguide = mp.get_opt("tvguide") == "1"
+
 local channel = mp.get_opt("channel-osd")
 if channel == "" then channel = nil end
 state.channel = channel ~= nil       -- channel number showing
@@ -54,7 +60,12 @@ local function render()
     if not w or w <= 0 or h <= 0 then return end
 
     local busy = state.loading or state.cache or state.slow_seek
-    if not state.channel and not busy and not state.pause and not state.show_play then
+    if tvguide then
+        busy = not state.loading and (state.cache or state.slow_seek)
+        state.show_play = false
+    end
+    local paused = state.pause and not tvguide
+    if not state.channel and not busy and not paused and not state.show_play then
         ov:remove()
         return
     end
@@ -113,7 +124,7 @@ local function render()
         ev[#ev + 1] = string.format(
             "{\\an7\\pos(%d,%d)\\fs%d\\bord%d\\shad0\\1c%s\\3c%s}%s",
             x, y + math.floor((s - fs) / 2), fs, bord, WHITE, BLACK, label)
-    elseif state.pause then
+    elseif paused then
         local x, y = backing(s)
         local bar = math.floor(s * 0.34)
         shape(x, y, string.format("m 0 0 l %d 0 %d %d 0 %d", bar, bar, s, s))
@@ -129,6 +140,7 @@ local function render()
 end
 
 local function flash_play()
+    if tvguide then return end
     state.show_play = true
     if play_timer then play_timer:kill() end
     play_timer = mp.add_timeout(1.5, function()
@@ -137,9 +149,63 @@ local function flash_play()
     end)
 end
 
+-- ── TV Guide channel-change static ─────────────────────────────────────────
+-- Snow over black while a new channel's first picture loads: a grid of
+-- cells, each randomly black, dark, light or white, redrawn 15 times a
+-- second as three vector paths (one per shade). Stops at the first frame.
+local snow = mp.create_osd_overlay("ass-events")
+snow.z = -10
+local snow_timer = nil
+
+local function render_snow()
+    local w, h = mp.get_osd_size()
+    if not w or w <= 0 or h <= 0 then return end
+    snow.res_x, snow.res_y = w, h
+    local cols, rows = 64, 48
+    local cw, ch = w / cols, h / rows
+    local F = math.floor
+    local shades = { {}, {}, {} }      -- dark grey, light grey, white
+    for r = 0, rows - 1 do
+        local y0, y1 = F(r * ch), F((r + 1) * ch)
+        for c = 0, cols - 1 do
+            local v = math.random()
+            local k = v < 0.30 and 0 or (v < 0.58 and 1 or (v < 0.84 and 2 or 3))
+            if k > 0 then
+                local x0, x1 = F(c * cw), F((c + 1) * cw)
+                local p = shades[k]
+                p[#p + 1] = string.format("m %d %d l %d %d %d %d %d %d", x0, y0, x1, y0, x1, y1, x0, y1)
+            end
+        end
+    end
+    local ev = {
+        string.format("{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H000000&\\p1}m 0 0 l %d 0 %d %d 0 %d{\\p0}", w, w, h, h),
+    }
+    local cols3 = { "&H3A3A3A&", "&H8C8C8C&", "&HE6E6E6&" }
+    for k = 1, 3 do
+        if #shades[k] > 0 then
+            ev[#ev + 1] = "{\\an7\\pos(0,0)\\bord0\\shad0\\1c" .. cols3[k] .. "\\p1}"
+                          .. table.concat(shades[k], " ") .. "{\\p0}"
+        end
+    end
+    snow.data = table.concat(ev, "\n")
+    snow:update()
+end
+
+local function stop_snow()
+    if snow_timer then snow_timer:kill(); snow_timer = nil end
+    snow:remove()
+end
+
+local function start_snow()
+    if snow_timer then return end
+    render_snow()
+    snow_timer = mp.add_periodic_timer(1 / 15, render_snow)
+end
+
 mp.register_event("start-file", function()
     state.loading = true
     state.show_play = false
+    if tvguide and state.channel then start_snow() end
     render()
 end)
 
@@ -147,6 +213,7 @@ mp.register_event("playback-restart", function()
     -- First frame after loading (or after a seek): playing for real.
     if state.loading then
         state.loading = false
+        stop_snow()
         if state.channel then
             mp.add_timeout(1.0, function()
                 state.channel = false
@@ -375,3 +442,138 @@ mp.register_script_message("tvguide-mini-hide", function()
 end)
 
 mp.observe_property("osd-dimensions", "native", function() render_mini() end)
+
+-- ── TV Guide program info card ──────────────────────────────────────────────
+-- Up while watching (Watch.qml) opens it; it replaces the player controls,
+-- since live TV can't be paused, seeked or stopped. Driven by Watch.qml:
+--   script-message tvguide-info <json>   show / redraw
+--   script-message tvguide-info-hide     close
+--   script-message tvguide-crop          toggle CROP (the card's one button)
+-- json: { num, name, title, subtitle, start, end (epoch ms), next, nextTime,
+--         crop (bool: CROP available), hint, colors: { bg, acc, text, sec, dim } }
+-- A panel at the bottom: channel, then the program's title and episode,
+-- its time slot with a bar for how far into it we are, what's on next, and
+-- the CROP button.
+local info = mp.create_osd_overlay("ass-events")
+info.z = 9
+local info_data = nil
+local info_timer = nil
+
+local function render_info()
+    if not info_data then info:remove(); return end
+    local w, h = mp.get_osd_size()
+    if not w or w <= 0 or h <= 0 then return end
+    info.res_x, info.res_y = w, h
+    local F = math.floor
+    local d = info_data
+    local c = d.colors or {}
+    local BG  = hex_color(c.bg, "0A0094")
+    local ACC = hex_color(c.acc, "AECFFF")
+    local TXT = hex_color(c.text, "FFFFFF")
+    local SEC = hex_color(c.sec, "C2BFE4")
+    local DIM = hex_color(c.dim, "8480C9")
+    local ev = {}
+    local function rect(x, y, rw, rhh, col, alpha)
+        if rw < 1 or rhh < 1 then return end
+        ev[#ev + 1] = string.format(
+            "{\\an7\\pos(%d,%d)\\bord0\\shad0\\1c%s\\1a&H%s&\\p1}m 0 0 l %d 0 %d %d 0 %d{\\p0}",
+            F(x), F(y), col, alpha or "00", F(rw), F(rw), F(rhh), F(rhh))
+    end
+    local function outline(x, y, rw, rhh, col, b)
+        rect(x, y, rw, b, col); rect(x, y + rhh - b, rw, b, col)
+        rect(x, y, b, rhh, col); rect(x + rw - b, y, b, rhh, col)
+    end
+    local function text(an, x, y, size, col, body)
+        ev[#ev + 1] = string.format(
+            "{\\an%d\\pos(%d,%d)\\q2\\fnVCR OSD Mono\\fs%d\\bord0\\shad0\\1c%s}%s",
+            an, F(x), F(y), F(size), col, body)
+    end
+    -- Cut to the width (VCR OSD Mono glyphs ≈ 0.6 em).
+    local function fit(str, width, size)
+        str = string.upper(str or "")
+        local maxc = math.max(1, F(width / (size * 0.6)))
+        if #str > maxc then str = str:sub(1, math.max(1, maxc - 3)) .. "..." end
+        return ass_escape(str)
+    end
+
+    local x0, pw = w * 0.08, w * 0.84
+    local pad = h * 0.025
+    local line = math.max(1, F(h * 0.003))
+    local thick = math.max(2, F(h * 0.006))
+    local hfs, tfs, sfs, nfs = h * 0.034, h * 0.05, h * 0.034, h * 0.03
+    local barH = h * 0.03
+    local btnH = h * 0.065
+    local ph = pad * 2 + hfs * 1.6 + tfs * 1.3 + sfs * 1.4 + barH + nfs * 2.2 + btnH + h * 0.05
+    local y0 = h * 0.93 - ph
+    local inner = pw - 2 * pad
+
+    rect(x0, y0, pw, ph, BG, "08")
+    outline(x0, y0, pw, ph, DIM, line)
+    local y = y0 + pad
+
+    -- Header: channel number + name, clock on the right.
+    text(7, x0 + pad, y, hfs, ACC, fit((d.num or "") .. "  " .. (d.name or ""), inner * 0.7, hfs))
+    text(9, x0 + pw - pad, y, hfs, TXT, (os.date("%I:%M %p"):gsub("^0", "")))
+    y = y + hfs * 1.6
+
+    text(7, x0 + pad, y, tfs, TXT, fit(d.title, inner, tfs))
+    y = y + tfs * 1.3
+    if (d.subtitle or "") ~= "" then
+        text(7, x0 + pad, y, sfs, SEC, fit(d.subtitle, inner, sfs))
+    end
+    y = y + sfs * 1.4
+
+    -- Time slot and progress through it.
+    local now = os.time() * 1000
+    local s0, s1 = tonumber(d.start) or 0, tonumber(d["end"]) or 0
+    local frac = (s1 > s0) and math.max(0, math.min(1, (now - s0) / (s1 - s0))) or 0
+    local function hm(ms) return (os.date("%I:%M %p", F(ms / 1000)):gsub("^0", "")) end
+    local slot = (s1 > s0) and (hm(s0) .. " - " .. hm(s1)) or ""
+    local slotW = (#slot + 1) * nfs * 0.6
+    text(4, x0 + pad, y + barH / 2, nfs, SEC, ass_escape(slot))
+    local bx, bw = x0 + pad + slotW + pad, inner - slotW - pad
+    if s1 > s0 and bw > 10 then
+        outline(bx, y, bw, barH, DIM, line)
+        rect(bx + line * 2, y + line * 2, (bw - line * 4) * frac, barH - line * 4, ACC)
+        local left = math.max(0, math.ceil((s1 - now) / 60000))
+        text(6, bx + bw, y + barH + nfs * 0.9, nfs, DIM, left .. " MIN LEFT")
+    end
+    y = y + barH + nfs * 2.2 - nfs
+
+    if (d.next or "") ~= "" then
+        text(7, x0 + pad, y, nfs, SEC,
+             fit("NEXT  " .. (d.nextTime or "") .. "  " .. d.next, inner * 0.7, nfs))
+    end
+    y = y + nfs * 1.6
+
+    -- The one button: CROP (selected; Select toggles it).
+    if d.crop then
+        local cropW = nfs * 0.6 * 8
+        rect(x0 + pad, y, cropW, btnH, TXT)
+        text(5, x0 + pad + cropW / 2, y + btnH / 2, nfs, BG, "CROP")
+    end
+    text(6, x0 + pw - pad, y + btnH / 2, nfs, DIM, ass_escape(d.hint or ""))
+
+    info.data = table.concat(ev, "\n")
+    info:update()
+end
+
+mp.register_script_message("tvguide-info", function(json)
+    local d = utils.parse_json(json or "")
+    if type(d) ~= "table" then return end
+    info_data = d
+    render_info()
+    if not info_timer then info_timer = mp.add_periodic_timer(1, render_info) end
+end)
+
+mp.register_script_message("tvguide-info-hide", function()
+    info_data = nil
+    if info_timer then info_timer:kill(); info_timer = nil end
+    info:remove()
+end)
+
+mp.register_script_message("tvguide-crop", function()
+    mp.command("no-osd cycle-values panscan 0 1")
+end)
+
+mp.observe_property("osd-dimensions", "native", function() render_info() end)

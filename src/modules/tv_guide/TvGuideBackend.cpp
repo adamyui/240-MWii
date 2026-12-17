@@ -273,6 +273,7 @@ void TvGuideBackend::finishScan() {
         if (c != m_cache.constEnd()) v.durMs = c->durMs;
     }
     loadAdBreaks();
+    loadTimeOfDay();
 
     // Jellyfin sources join their channel's programs, or its bumpers for a
     // bumper source (each item once per kind).
@@ -376,6 +377,58 @@ void TvGuideBackend::loadAdBreaks() {
           matched, stale);
 }
 
+// Time-of-day mood: <TV Guide folder>/time_of_day.json, as
+//   { "shows": { "Sesame Street": "morning",
+//                "Cowboy Bebop": ["evening", "night"] } }
+// Show names as the guide shows them (a show's folder name, or the series
+// name for Jellyfin sources), any case. Parts of the day: morning (6 AM -
+// noon), afternoon (noon - 5 PM), evening (5 - 10 PM), night (10 PM - 6 AM).
+// A tagged show is only picked in its parts of the day while anything else
+// can air then; untagged shows air whenever.
+void TvGuideBackend::loadTimeOfDay() {
+    m_moods.clear();
+    QFile f(QDir(m_root).filePath(QStringLiteral("time_of_day.json")));
+    if (!f.open(QIODevice::ReadOnly)) return;
+    QJsonParseError err;
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &err);
+    if (err.error != QJsonParseError::NoError) {
+        qWarning("[TvGuide] time_of_day.json: %s (shows air at any time)",
+                 qPrintable(err.errorString()));
+        return;
+    }
+    QJsonObject shows = doc.object().value(QStringLiteral("shows")).toObject();
+    if (shows.isEmpty()) shows = doc.object();          // a bare { show: parts } works too
+    auto bitFor = [](QString part) -> int {
+        part = part.trimmed().toLower();
+        if (part == QLatin1String("morning"))   return 1;
+        if (part == QLatin1String("afternoon")) return 2;
+        if (part == QLatin1String("evening"))   return 4;
+        if (part == QLatin1String("night") || part == QLatin1String("late night")) return 8;
+        if (part == QLatin1String("day") || part == QLatin1String("daytime")) return 1 | 2;
+        return 0;
+    };
+    for (auto it = shows.constBegin(); it != shows.constEnd(); ++it) {
+        int mask = 0;
+        if (it.value().isArray()) {
+            for (const QJsonValue &p : it.value().toArray()) mask |= bitFor(p.toString());
+        } else {
+            for (const QString &p : it.value().toString().split(QLatin1Char(',')))
+                mask |= bitFor(p);
+        }
+        if (mask) m_moods.insert(it.key().trimmed().toLower(), mask);
+    }
+    qInfo("[TvGuide] time_of_day.json: %d shows tagged", int(m_moods.size()));
+}
+
+// The part of the day `ms` falls in, as a time_of_day.json bit.
+static int partOfDay(qint64 ms) {
+    const int h = QDateTime::fromMSecsSinceEpoch(ms).time().hour();
+    if (h >= 6 && h < 12)  return 1;
+    if (h >= 12 && h < 17) return 2;
+    if (h >= 17 && h < 22) return 4;
+    return 8;
+}
+
 // ── Schedules ────────────────────────────────────────────────────────────────
 
 // FNV-1a: a seed that's the same on every run (Qt's own hashing is randomized).
@@ -427,6 +480,21 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
     for (int s = 0; s < episodes.size(); ++s)
         nextEp[s] = int(rng.bounded(quint32(episodes[s].size())));
     const bool oneShow = episodes.size() <= 1;
+    // Each show's time-of-day mask (0 = any time), and the time being filled.
+    QVector<int> moodOf(episodes.size(), 0);
+    for (int s = 0; s < episodes.size(); ++s)
+        moodOf[s] = m_moods.value(m_videos[episodes[s].first()].show.trimmed().toLower(), 0);
+    qint64 fillingAt = dayStart;
+    auto inMood = [&](int s) {
+        return moodOf[s] == 0 || (moodOf[s] & partOfDay(fillingAt)) != 0;
+    };
+    // Whether any show (other than the last one) suits the time: if none
+    // does, moods are ignored rather than leave nothing to pick.
+    auto anyInMood = [&]() {
+        for (int s = 0; s < episodes.size(); ++s)
+            if ((s != lastShow || oneShow) && inMood(s)) return true;
+        return false;
+    };
     qint64 minShort = 0;
     for (int i : pool)
         if (m_videos[i].durMs < kShortMs && (minShort == 0 || m_videos[i].durMs < minShort))
@@ -449,6 +517,7 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
     // episode. An episode only counts as aired once aired() is called, so one
     // set aside (deferred) is offered again rather than skipped.
     auto fresh = [&]() -> int {
+        const bool moody = anyInMood();
         for (int round = 0; round < 2; ++round) {
             if (bagPos >= bag.size()) {
                 QVector<int> tickets;
@@ -460,6 +529,7 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
             for (int j = bagPos; j < bag.size(); ++j) {
                 const int s = bag[j];
                 if (s == lastShow && !oneShow) continue;
+                if (moody && !inMood(s)) continue;
                 std::swap(bag[bagPos], bag[j]);
                 ++bagPos;
                 const int k = deferredOf(s);
@@ -471,8 +541,11 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
         return episodes[s][nextEp[s]];
     };
     auto next = [&]() -> int {
-        for (int k = 0; k < deferred.size(); ++k)
-            if (oneShow || showOf.value(deferred[k]) != lastShow) return deferred.takeAt(k);
+        const bool moody = anyInMood();
+        for (int k = 0; k < deferred.size(); ++k) {
+            const int s = showOf.value(deferred[k]);
+            if ((oneShow || s != lastShow) && (!moody || inMood(s))) return deferred.takeAt(k);
+        }
         return fresh();
     };
     auto aired = [&](int v) {
@@ -589,6 +662,7 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
     int group = 0;
     while (t < dayEnd) {
         const qint64 remaining = dayEnd - t;
+        fillingAt = t;
         int v = next();
         if (!fits(v, remaining)) {
             // Near midnight: find something that ends by then, never cut.

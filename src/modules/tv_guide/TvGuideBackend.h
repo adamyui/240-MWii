@@ -171,6 +171,7 @@ private:
     void probeNext();
     void finishScan();
     void loadAdBreaks();          // <TV Guide folder>/ad_breaks.json → Video::breaksMs
+    void loadTimeOfDay();         // <TV Guide folder>/time_of_day.json → m_moods
     // Side-bar detection for local bumpers (one ffmpeg at a time, low priority).
     void loadCrops();
     void saveCrops() const;
@@ -229,6 +230,10 @@ private:
 
     QHash<QString, QVector<Source>> m_sources;   // channel name → sources
     QSet<QString> m_cableChannels;               // channels timed cable-style
+    // Time-of-day mood: show name (lower case) → the parts of the day it airs
+    // in, as bits (1 morning, 2 afternoon, 4 evening, 8 night). Untagged
+    // shows air at any time.
+    QHash<QString, int> m_moods;
     QHash<QString, QJsonArray> m_remoteItems;     // source id → [{ id, show, episode, durMs }]
                                                   // (last good list; saved in tv_guide_remote.json)
     bool m_remoteLoaded = false;

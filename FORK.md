@@ -495,9 +495,20 @@ By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
   countdown to the next program. **Back** returns to the guide.
 - **Changing channel** while watching: **CH+ / CH-** on a remote (or
   Page Up / Page Down on a keyboard), **RB / LB** on a controller. The next
-  channel joins live, and its number (top-right) and name (top-left) show
-  for a second, like a cable box. Elsewhere in the app RB / LB still work as
-  Right / Left.
+  channel joins live over **static** (snow), with its number (top-right) and
+  name (top-left) up until the picture comes in and for a second after, like
+  a cable box. Between programs on the same channel there's no LOADING or
+  play icon: the screen just stays black until the next one cuts in.
+  Elsewhere in the app RB / LB still work as Right / Left.
+- **Left** while watching flips back to the **last channel** you were on
+  (press it again to flip back).
+- **Up** while watching shows the **program info card**: the channel, the
+  program and episode, its time slot with how far into it you are and the
+  minutes left, and what's on next. **Select** toggles **CROP** (zoom in on
+  4:3 shows with bars); **Up** or **Back** closes it, and it closes by
+  itself after 8 seconds. It replaces the usual player controls: live TV
+  can't be paused, rewound, skipped or stopped (the media keys don't either).
+  **Back** while watching returns to the guide.
 - **Down** while watching opens a mini guide along the bottom: three rows
   of the guide's grid (clock, the next 90 minutes) — the channel you're on
   with the ones either side. **Up /
@@ -506,6 +517,27 @@ By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
 - Show titles stay still; episode titles (and channel names) too long for
   their space scroll in a loop (a pause, then round
   with four spaces between the end and the start).
+
+### Time of day
+
+Like real TV, shows can keep to a part of the day: cartoons in the morning,
+cop shows in the evening. Put a `time_of_day.json` in the TV Guide folder:
+
+```json
+{ "shows": {
+    "Sesame Street": "morning",
+    "Cowboy Bebop":  ["evening", "night"],
+    "The Price Is Right": "day"
+} }
+```
+
+Use show names as the guide shows them (a show's folder name, or the series
+name for a Jellyfin source), in any case. The parts of the day are
+**morning** (6 AM – noon), **afternoon** (noon – 5 PM), **evening**
+(5 – 10 PM) and **night** (10 PM – 6 AM); **day** means morning and
+afternoon. A tagged show is only picked in its parts of the day; untagged
+shows air any time. If nothing on a channel suits the time, anything airs
+rather than nothing. Changes apply the next time the guide opens.
 
 ### Jellyfin sources
 

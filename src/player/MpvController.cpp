@@ -146,7 +146,12 @@ void MpvController::loadAndPlay(const QString &url, float startSeconds,
         return;
     }
 
-    const bool hasOscScript = (oscMode == "ambient") ? m_hasAmbientOscScript : m_hasMpvOscScript;
+    // 240-MWii "tvguide": live TV. No transport controls at all (no OSC menu,
+    // no pause / seek / stop keys); the TV Guide's info card and crop toggle
+    // live in mpv-status.lua, driven by Watch.qml.
+    const bool tvGuide = (oscMode == "tvguide");
+    const bool hasOscScript = tvGuide ? false
+                            : (oscMode == "ambient") ? m_hasAmbientOscScript : m_hasMpvOscScript;
     const QString oscScript = m_appRoot + "/scripts/" + ((oscMode == "ambient") ? "mpv-osc-ambient.lua" : "mpv-osc.lua");
 
     // Stamp the log file so each session is identifiable when tailing over SSH.
@@ -176,8 +181,10 @@ void MpvController::loadAndPlay(const QString &url, float startSeconds,
     args << extraUrls;
     args << QString("--input-ipc-server=%1").arg(m_socketPath)
          << QString("--log-file=%1").arg(m_logFilePath)
-         << (hasOscScript ? "--osc=no" : "--osc=yes")
+         << ((hasOscScript || tvGuide) ? "--osc=no" : "--osc=yes")
          << "--osd-level=0";
+    if (tvGuide)
+        args << QStringLiteral("--input-default-bindings=no");
 
     if (hasOscScript)
         args << QString("--script=%1").arg(oscScript);
@@ -272,6 +279,11 @@ void MpvController::loadAndPlay(const QString &url, float startSeconds,
     // --panscan would blank the video (Pi 3 overlay path, 1080p Playback ON).
     if (cropUnavailable())
         scriptOpts << QStringLiteral("hide-crop=1");
+    // TV Guide: mpv-status.lua shows no LOADING / play / pause icons (just
+    // the channel and static on a channel change), mpv-media-keys.lua drops
+    // its pause / stop / seek keys.
+    if (tvGuide)
+        scriptOpts << QStringLiteral("tvguide=1");
     // Running sleep timer (epoch seconds it ends), so a fresh mpv — the next
     // episode or TV Guide airing — shows the countdown on its SLEEP button.
     if (m_sleepAtMs > 0)
