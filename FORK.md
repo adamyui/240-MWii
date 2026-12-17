@@ -73,6 +73,8 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
 - **Mint Grape theme:** mint green text with purple details over black.
 - **Garden Party theme:** kelly green text with pastel pink details over
   warm cream.
+- **Picnic theme:** red text with kelly green and yellow details over warm
+  cream.
 - **Settings > Interface** switches between **240-MWII** (pointer and tiles)
   and **ORIGINAL** (no pointer, the classic text menu). In settings,
   clicking an option steps through its values.

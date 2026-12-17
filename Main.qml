@@ -114,6 +114,14 @@ Window {
             "surface": "#FBF1DC",
             "accent": "#EE8FB4"
         },
+        // 240-MWii: red text, kelly green and yellow details over warm cream.
+        "Picnic": {
+            "primary": "#C41E24",
+            "secondary": "#2E8B1E",
+            "tertiary": "#E8B400",
+            "surface": "#FBF1DC",
+            "accent": "#3A9E1C"
+        },
         "SMPTE ECR 1-1978": {  // 75% max 0xFF == 0xBF, 40% max 0xFF == 0x66, 7.5% max 0xFF == 0x13; 75/7.5 targets per https://en.wikipedia.org/wiki/SMPTE_color_bars#Analog_NTSC - mixed with 40% in "off channels" to both wash out and improve contrast
             "primary": "#BFBFBF",
             "secondary": "#66BF66",

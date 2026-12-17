@@ -861,7 +861,7 @@ QStringList MpvController::screensaverColors() const {
     // the gray theme text swapped for neon pink.
     QStringList candidates = {
         "#FFFFFF", "#FFFFFF", "#FFFFFF", "#4AF626", "#000000",
-        "#FFB000", "#FFFFFF", "#8FF4FF", "#FF9CE6", "#FFD84A", "#9DFFD6", "#2E8B1E", "#FF2EC4",   // gray #BFBFBF -> pink
+        "#FFB000", "#FFFFFF", "#8FF4FF", "#FF9CE6", "#FFD84A", "#9DFFD6", "#2E8B1E", "#C41E24", "#FF2EC4",   // gray #BFBFBF -> pink
     };
     const QVariantMap customs = m_appCore->getCustomColorSchemes();
     for (const QVariant &v : customs)
