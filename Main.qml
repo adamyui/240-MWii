@@ -90,6 +90,14 @@ Window {
             "surface": "#262629",
             "accent": "#7FD8FF"
         },
+        // 240-MWii: yellow text, orange and green details over brown.
+        "Harvest": {
+            "primary": "#FFD84A",
+            "secondary": "#FF9A3C",
+            "tertiary": "#6E8A3A",
+            "surface": "#3A2414",
+            "accent": "#9ED35A"
+        },
         "SMPTE ECR 1-1978": {  // 75% max 0xFF == 0xBF, 40% max 0xFF == 0x66, 7.5% max 0xFF == 0x13; 75/7.5 targets per https://en.wikipedia.org/wiki/SMPTE_color_bars#Analog_NTSC - mixed with 40% in "off channels" to both wash out and improve contrast
             "primary": "#BFBFBF",
             "secondary": "#66BF66",

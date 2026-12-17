@@ -69,6 +69,7 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   borders.
 - **Neon Pink theme:** neon light-pink text with light-blue highlights and
   details over dark gray.
+- **Harvest theme:** yellow text with orange and green details over brown.
 - **Settings > Interface** switches between **240-MWII** (pointer and tiles)
   and **ORIGINAL** (no pointer, the classic text menu). In settings,
   clicking an option steps through its values.
