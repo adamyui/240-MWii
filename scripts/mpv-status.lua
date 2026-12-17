@@ -25,8 +25,8 @@ local state = {
 
 -- TV Guide (script-opt tvguide=1): live TV, so no LOADING, play or pause
 -- icons (it never pauses); a program just cuts in. BUFFERING still shows
--- for a stall mid-program. A channel change shows static (snow) under the
--- channel number until the picture arrives.
+-- for a stall mid-program. A channel change shows the channel number over
+-- black until the picture arrives.
 local tvguide = mp.get_opt("tvguide") == "1"
 
 local channel = mp.get_opt("channel-osd")
@@ -149,63 +149,9 @@ local function flash_play()
     end)
 end
 
--- ── TV Guide channel-change static ─────────────────────────────────────────
--- Snow over black while a new channel's first picture loads: a grid of
--- cells, each randomly black, dark, light or white, redrawn 15 times a
--- second as three vector paths (one per shade). Stops at the first frame.
-local snow = mp.create_osd_overlay("ass-events")
-snow.z = -10
-local snow_timer = nil
-
-local function render_snow()
-    local w, h = mp.get_osd_size()
-    if not w or w <= 0 or h <= 0 then return end
-    snow.res_x, snow.res_y = w, h
-    local cols, rows = 64, 48
-    local cw, ch = w / cols, h / rows
-    local F = math.floor
-    local shades = { {}, {}, {} }      -- dark grey, light grey, white
-    for r = 0, rows - 1 do
-        local y0, y1 = F(r * ch), F((r + 1) * ch)
-        for c = 0, cols - 1 do
-            local v = math.random()
-            local k = v < 0.30 and 0 or (v < 0.58 and 1 or (v < 0.84 and 2 or 3))
-            if k > 0 then
-                local x0, x1 = F(c * cw), F((c + 1) * cw)
-                local p = shades[k]
-                p[#p + 1] = string.format("m %d %d l %d %d %d %d %d %d", x0, y0, x1, y0, x1, y1, x0, y1)
-            end
-        end
-    end
-    local ev = {
-        string.format("{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H000000&\\p1}m 0 0 l %d 0 %d %d 0 %d{\\p0}", w, w, h, h),
-    }
-    local cols3 = { "&H3A3A3A&", "&H8C8C8C&", "&HE6E6E6&" }
-    for k = 1, 3 do
-        if #shades[k] > 0 then
-            ev[#ev + 1] = "{\\an7\\pos(0,0)\\bord0\\shad0\\1c" .. cols3[k] .. "\\p1}"
-                          .. table.concat(shades[k], " ") .. "{\\p0}"
-        end
-    end
-    snow.data = table.concat(ev, "\n")
-    snow:update()
-end
-
-local function stop_snow()
-    if snow_timer then snow_timer:kill(); snow_timer = nil end
-    snow:remove()
-end
-
-local function start_snow()
-    if snow_timer then return end
-    render_snow()
-    snow_timer = mp.add_periodic_timer(1 / 15, render_snow)
-end
-
 mp.register_event("start-file", function()
     state.loading = true
     state.show_play = false
-    if tvguide and state.channel then start_snow() end
     render()
 end)
 
@@ -213,7 +159,6 @@ mp.register_event("playback-restart", function()
     -- First frame after loading (or after a seek): playing for real.
     if state.loading then
         state.loading = false
-        stop_snow()
         if state.channel then
             mp.add_timeout(1.0, function()
                 state.channel = false

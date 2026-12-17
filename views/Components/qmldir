@@ -6,4 +6,3 @@ PointerLayer PointerLayer.qml
 PosterTile PosterTile.qml
 TileGrid TileGrid.qml
 OnScreenKeyboard OnScreenKeyboard.qml
-TvStatic TvStatic.qml

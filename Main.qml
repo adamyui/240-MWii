@@ -311,6 +311,14 @@ Window {
         return false
     }
     function knobStep(dir: int): bool {
+        // A screen can take the turn itself (the TV Guide's info card steps
+        // through its buttons): the nearest knobTurn(dir) above the focus.
+        for (var h = root.activeFocusItem; h; h = h.parent) {
+            if (typeof h.knobTurn === "function") {
+                if (h.knobTurn(dir)) return true
+                break
+            }
+        }
         if (!root.tilesUI) return knobDecline("ORIGINAL interface")
         if (root.screenSaverActive) return knobDecline("screen saver")
         if (idleTracker.mpvActive || idleTracker.scriptActive)

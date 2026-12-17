@@ -7,7 +7,7 @@ import Components
 // countdown. Back returns to the guide.
 // CH+/CH- on a remote (or PageUp/PageDown), LB/RB on a pad: change channel,
 // with the channel number top-right for a second, like a cable box, over
-// static until the new channel's picture comes in. Left: back to the last
+// black until the new channel's picture comes in. Left: back to the last
 // channel. Up: the program info card (with CROP). Down: the mini guide.
 // Live TV: no pause, seek or stop; Back returns to the guide.
 FocusScope {
@@ -31,9 +31,9 @@ FocusScope {
                                      && (airing.gapMs || 0) <= 300000
     // Waiting for a video to start (no notice, not standing by).
     readonly property bool tuning: !standby && notice === ""
-    // …after a channel change: static until mpv takes over (mpv-status.lua
-    // carries the static on until the first frame).
-    readonly property bool tuningStatic: tuning && announce
+    // …after a channel change: the channel number and name stay up over
+    // black until mpv takes over.
+    readonly property bool tuningChannel: tuning && announce
     property double now: Date.now()
     property double lastPlayEnd: 0     // never re-air the tail of what just ended
     property int failures: 0
@@ -150,6 +150,15 @@ FocusScope {
         if (playing) mpvController.scriptMessage([ "tvguide-info-hide" ])
     }
     Timer { id: infoTimer; interval: 8000; onTriggered: watchRoot.closeInfo() }
+
+    // The knob (Main.qml's knobStep asks first): while the card is open a
+    // turn steps through its buttons instead of acting as Up / Down.
+    function knobTurn(dir: int): bool {
+        if (!infoOpen) return false
+        mpvController.scriptMessage([ "tvguide-info-key", dir > 0 ? "right" : "left" ])
+        infoTimer.restart()
+        return true
+    }
 
     // While open: Left / Right / Select work the buttons, Up / Back close it;
     // other keys close it and carry on as usual.
@@ -449,14 +458,6 @@ FocusScope {
         anchors.fill: parent
         color: (watchRoot.blackGap || watchRoot.tuning) ? "black" : root.surfaceColor
 
-        // Tuning in a channel: static (the channel number and name are drawn
-        // over it below). Between programs on the same channel it's just
-        // black until the picture comes in, like a real broadcast.
-        TvStatic {
-            anchors.fill: parent
-            visible: watchRoot.tuningStatic && !watchRoot.miniOpen
-        }
-
         Column {
             visible: (!watchRoot.blackGap && !watchRoot.tuning) || watchRoot.miniOpen
             anchors.horizontalCenter: parent.horizontalCenter
@@ -520,10 +521,10 @@ FocusScope {
         }
         Text {
             id: channelBadge
-            // Up for a second after a change, and the whole time static shows.
+            // Up for a second after a change, and while the channel tunes in.
             property bool flashing: false
             function flash() { flashing = true; badgeTimer.restart() }
-            visible: flashing || (watchRoot.tuningStatic && !watchRoot.miniOpen)
+            visible: flashing || (watchRoot.tuningChannel && !watchRoot.miniOpen)
             text: String(watchRoot.channel + 1)
             color: "white"
             style: Text.Outline

@@ -495,7 +495,7 @@ By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
   countdown to the next program. **Back** returns to the guide.
 - **Changing channel** while watching: **CH+ / CH-** on a remote (or
   Page Up / Page Down on a keyboard), **RB / LB** on a controller. The next
-  channel joins live over **static** (snow), with its number (top-right) and
+  channel joins live over black, with its number (top-right) and
   name (top-left) up until the picture comes in and for a second after, like
   a cable box. Between programs on the same channel there's no LOADING or
   play icon: the screen just stays black until the next one cuts in.
@@ -507,7 +507,8 @@ By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
   minutes left, what's on next, and the current audio and subtitle tracks.
   Its buttons: **AUDIO** and **SUBTITLE** (next track), **CROP** (zoom in on
   4:3 shows with bars) and **SLEEP** (power off in 20 / 40 / 60 minutes, or
-  off). **Left / Right** pick a button, **Select** presses it; **Up** or
+  off). **Left / Right** (or turning the knob) pick a button, **Select**
+  presses it; **Up** or
   **Back** closes the card, and it closes by itself 8 seconds after the last
   key. It replaces the usual player controls: live TV can't be paused,
   rewound, skipped or stopped (the media keys don't either).
