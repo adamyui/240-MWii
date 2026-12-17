@@ -504,10 +504,13 @@ By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
   (press it again to flip back).
 - **Up** while watching shows the **program info card**: the channel, the
   program and episode, its time slot with how far into it you are and the
-  minutes left, and what's on next. **Select** toggles **CROP** (zoom in on
-  4:3 shows with bars); **Up** or **Back** closes it, and it closes by
-  itself after 8 seconds. It replaces the usual player controls: live TV
-  can't be paused, rewound, skipped or stopped (the media keys don't either).
+  minutes left, what's on next, and the current audio and subtitle tracks.
+  Its buttons: **AUDIO** and **SUBTITLE** (next track), **CROP** (zoom in on
+  4:3 shows with bars) and **SLEEP** (power off in 20 / 40 / 60 minutes, or
+  off). **Left / Right** pick a button, **Select** presses it; **Up** or
+  **Back** closes the card, and it closes by itself 8 seconds after the last
+  key. It replaces the usual player controls: live TV can't be paused,
+  rewound, skipped or stopped (the media keys don't either).
   **Back** while watching returns to the guide.
 - **Down** while watching opens a mini guide along the bottom: three rows
   of the guide's grid (clock, the next 90 minutes) — the channel you're on

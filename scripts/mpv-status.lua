@@ -448,16 +448,64 @@ mp.observe_property("osd-dimensions", "native", function() render_mini() end)
 -- since live TV can't be paused, seeked or stopped. Driven by Watch.qml:
 --   script-message tvguide-info <json>   show / redraw
 --   script-message tvguide-info-hide     close
---   script-message tvguide-crop          toggle CROP (the card's one button)
+--   script-message tvguide-info-key left|right|enter   move along / press
+--                                        the buttons
 -- json: { num, name, title, subtitle, start, end (epoch ms), next, nextTime,
 --         crop (bool: CROP available), hint, colors: { bg, acc, text, sec, dim } }
 -- A panel at the bottom: channel, then the program's title and episode,
--- its time slot with a bar for how far into it we are, what's on next, and
--- the CROP button.
+-- its time slot with a bar for how far into it we are, what's on next, the
+-- current audio / subtitle tracks, and the buttons: AUDIO, SUBTITLE (when
+-- there are subtitles), CROP (where it works) and SLEEP. SLEEP asks the app
+-- to step its sleep timer (OFF, 20, 40, 60 min), as the player's own does.
 local info = mp.create_osd_overlay("ass-events")
 info.z = 9
 local info_data = nil
 local info_timer = nil
+local info_focus = 1
+local sleep_at = tonumber(mp.get_opt("sleep-at") or "0") or 0
+
+local function track_str(kind)
+    local id = mp.get_property_number("current-tracks/" .. kind .. "/id", 0)
+    if not id or id == 0 then return "(NONE)" end
+    local parts = {}
+    for _, p in ipairs({ "title", "lang", "codec" }) do
+        local v = mp.get_property("current-tracks/" .. kind .. "/" .. p, "") or ""
+        if v ~= "" then parts[#parts + 1] = v:upper() end
+    end
+    if kind == "audio" then
+        local ch = mp.get_property_number("current-tracks/audio/audio-channels", 0) or 0
+        if ch > 0 then parts[#parts + 1] = ch .. "CH" end
+    end
+    return #parts > 0 and table.concat(parts, " ") or ("#" .. id)
+end
+
+local function has_subs()
+    for _, t in ipairs(mp.get_property_native("track-list", {}) or {}) do
+        if t.type == "sub" then return true end
+    end
+    return false
+end
+
+local function sleep_label()
+    local left = sleep_at - os.time()
+    if sleep_at <= 0 or left <= 0 then return "SLEEP" end
+    return "SLEEP " .. math.ceil(left / 60)
+end
+
+-- The card's buttons, in order: { label, action }.
+local function info_buttons()
+    local b = {
+        { label = "AUDIO", action = function() mp.command("no-osd cycle audio") end },
+    }
+    if has_subs() then
+        b[#b + 1] = { label = "SUBTITLE", action = function() mp.command("no-osd cycle sub") end }
+    end
+    if info_data and info_data.crop then
+        b[#b + 1] = { label = "CROP", action = function() mp.command("no-osd cycle-values panscan 0 1") end }
+    end
+    b[#b + 1] = { label = sleep_label(), action = function() mp.commandv("script-message", "sleep-cycle") end }
+    return b
+end
 
 local function render_info()
     if not info_data then info:remove(); return end
@@ -503,7 +551,7 @@ local function render_info()
     local hfs, tfs, sfs, nfs = h * 0.034, h * 0.05, h * 0.034, h * 0.03
     local barH = h * 0.03
     local btnH = h * 0.065
-    local ph = pad * 2 + hfs * 1.6 + tfs * 1.3 + sfs * 1.4 + barH + nfs * 2.2 + btnH + h * 0.05
+    local ph = pad * 2 + hfs * 1.6 + tfs * 1.3 + sfs * 1.4 + barH + nfs * 3.8 + btnH + h * 0.05
     local y0 = h * 0.93 - ph
     local inner = pw - 2 * pad
 
@@ -546,13 +594,27 @@ local function render_info()
     end
     y = y + nfs * 1.6
 
-    -- The one button: CROP (selected; Select toggles it).
-    if d.crop then
-        local cropW = nfs * 0.6 * 8
-        rect(x0 + pad, y, cropW, btnH, TXT)
-        text(5, x0 + pad + cropW / 2, y + btnH / 2, nfs, BG, "CROP")
+    -- Current tracks, then the buttons (the focused one filled).
+    local tracks = "AUDIO: " .. track_str("audio")
+    if has_subs() then tracks = tracks .. "   SUB: " .. track_str("sub") end
+    text(7, x0 + pad, y, nfs, DIM, fit(tracks, inner, nfs))
+    y = y + nfs * 1.6
+
+    local btns = info_buttons()
+    if info_focus > #btns then info_focus = #btns end
+    if info_focus < 1 then info_focus = 1 end
+    local bx = x0 + pad
+    for i, b in ipairs(btns) do
+        local bw = nfs * 0.6 * (#b.label + 2)
+        if i == info_focus then
+            rect(bx, y, bw, btnH, TXT)
+        else
+            outline(bx, y, bw, btnH, TXT, thick)
+        end
+        text(5, bx + bw / 2, y + btnH / 2, nfs, i == info_focus and BG or TXT, ass_escape(b.label))
+        bx = bx + bw + pad
     end
-    text(6, x0 + pw - pad, y + btnH / 2, nfs, DIM, ass_escape(d.hint or ""))
+    text(6, x0 + pw - pad, y + btnH / 2, nfs, DIM, fit(d.hint or "", math.max(10, x0 + pw - pad - bx), nfs))
 
     info.data = table.concat(ev, "\n")
     info:update()
@@ -572,8 +634,26 @@ mp.register_script_message("tvguide-info-hide", function()
     info:remove()
 end)
 
-mp.register_script_message("tvguide-crop", function()
-    mp.command("no-osd cycle-values panscan 0 1")
+mp.register_script_message("tvguide-info-key", function(key)
+    if not info_data then return end
+    local btns = info_buttons()
+    if key == "left" then
+        info_focus = info_focus > 1 and info_focus - 1 or #btns
+    elseif key == "right" then
+        info_focus = info_focus < #btns and info_focus + 1 or 1
+    elseif key == "enter" then
+        local b = btns[math.min(math.max(info_focus, 1), #btns)]
+        if b then b.action() end
+        -- Track and sleep labels change a moment later.
+        mp.add_timeout(0.15, render_info)
+    end
+    render_info()
+end)
+
+-- The app's answer to sleep-cycle (epoch seconds it runs out, 0 = off).
+mp.register_script_message("sleep-at", function(at)
+    sleep_at = tonumber(at) or 0
+    render_info()
 end)
 
 mp.observe_property("osd-dimensions", "native", function() render_info() end)

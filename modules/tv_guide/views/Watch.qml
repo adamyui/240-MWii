@@ -115,8 +115,9 @@ FocusScope {
     }
 
     // ── Program info card (Up while watching) ───────────────────────────────
-    // Drawn by mpv-status.lua over the video; Select toggles CROP, Up / Back
-    // close it, and it closes by itself after 8 s.
+    // Drawn by mpv-status.lua over the video, with AUDIO, SUBTITLE, CROP and
+    // SLEEP buttons: Left / Right pick one, Select presses it. Up / Back
+    // close it, and it closes by itself 8 s after the last key.
     property bool infoOpen: false
 
     function showInfo() {
@@ -130,8 +131,7 @@ FocusScope {
             start: a.programStart || 0, end: a.programEnd || 0,
             next: a.nextTitle || "", nextTime: a.nextStart ? fmtTime(a.nextStart) : "",
             crop: !mpvController.cropButtonHidden(),
-            hint: (mpvController.cropButtonHidden() ? "" : root.hints.select + ":CROP  ")
-                  + root.hints.back + ":CLOSE",
+            hint: root.hints.select + ":PRESS  " + root.hints.back + ":CLOSE",
             colors: { bg: String(root.surfaceColor), acc: String(root.accentColor),
                       text: String(root.primaryColor), sec: String(root.secondaryColor),
                       dim: String(root.tertiaryColor) } }) ])
@@ -151,13 +151,15 @@ FocusScope {
     }
     Timer { id: infoTimer; interval: 8000; onTriggered: watchRoot.closeInfo() }
 
-    // While open: Select = CROP, Up / Back = close; other keys close it and
-    // carry on as usual.
+    // While open: Left / Right / Select work the buttons, Up / Back close it;
+    // other keys close it and carry on as usual.
     function infoKey(event) {
         var k = event.key
-        if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
-            if (!event.isAutoRepeat && !mpvController.cropButtonHidden())
-                mpvController.scriptMessage([ "tvguide-crop" ])
+        var key = (k === Qt.Key_Left) ? "left" : (k === Qt.Key_Right) ? "right"
+                : (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) ? "enter" : ""
+        if (key !== "") {
+            if (!(key === "enter" && event.isAutoRepeat))
+                mpvController.scriptMessage([ "tvguide-info-key", key ])
             infoTimer.restart()
             return true
         }
