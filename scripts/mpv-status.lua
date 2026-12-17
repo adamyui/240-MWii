@@ -394,7 +394,11 @@ mp.observe_property("osd-dimensions", "native", function() render_mini() end)
 --   script-message tvguide-info <json>   show / redraw
 --   script-message tvguide-info-hide     close
 --   script-message tvguide-info-key left|right|enter   move along / press
---                                        the buttons
+--                                        the buttons (wrapping round)
+--   script-message tvguide-info-key knob-left|knob-right   the knob: the
+--                                        same, but a turn past either end
+--                                        closes the card and tells the app
+--                                        (script-message tvguide-info-closed)
 -- json: { num, name, title, subtitle, start, end (epoch ms), next, nextTime,
 --         crop (bool: CROP available), hint, colors: { bg, acc, text, sec, dim } }
 -- A panel at the bottom: channel, then the program's title and episode,
@@ -568,6 +572,7 @@ end
 mp.register_script_message("tvguide-info", function(json)
     local d = utils.parse_json(json or "")
     if type(d) ~= "table" then return end
+    if not info_data then info_focus = 1 end   -- a fresh card starts on AUDIO
     info_data = d
     render_info()
     if not info_timer then info_timer = mp.add_periodic_timer(1, render_info) end
@@ -582,7 +587,17 @@ end)
 mp.register_script_message("tvguide-info-key", function(key)
     if not info_data then return end
     local btns = info_buttons()
-    if key == "left" then
+    if key == "knob-left" or key == "knob-right" then
+        local to = info_focus + (key == "knob-right" and 1 or -1)
+        if to < 1 or to > #btns then
+            info_data = nil
+            if info_timer then info_timer:kill(); info_timer = nil end
+            info:remove()
+            mp.commandv("script-message", "tvguide-info-closed")
+            return
+        end
+        info_focus = to
+    elseif key == "left" then
         info_focus = info_focus > 1 and info_focus - 1 or #btns
     elseif key == "right" then
         info_focus = info_focus < #btns and info_focus + 1 or 1

@@ -152,10 +152,12 @@ FocusScope {
     Timer { id: infoTimer; interval: 8000; onTriggered: watchRoot.closeInfo() }
 
     // The knob (Main.qml's knobStep asks first): while the card is open a
-    // turn steps through its buttons instead of acting as Up / Down.
+    // turn steps through its buttons instead of acting as Up / Down; a turn
+    // past the first or last button closes it (mpv-status.lua says so with
+    // tvguide-info-closed).
     function knobTurn(dir: int): bool {
         if (!infoOpen) return false
-        mpvController.scriptMessage([ "tvguide-info-key", dir > 0 ? "right" : "left" ])
+        mpvController.scriptMessage([ "tvguide-info-key", dir > 0 ? "knob-right" : "knob-left" ])
         infoTimer.restart()
         return true
     }
@@ -364,6 +366,10 @@ FocusScope {
         target: mpvController
         // The first position report means mpv is listening: (re)send an open
         // mini guide to a player that started after it was opened.
+        function onTvguideInfoClosed() {
+            watchRoot.infoOpen = false
+            infoTimer.stop()
+        }
         function onPositionChanged(ms) {
             if (watchRoot.miniOpen && watchRoot.playing && !watchRoot.miniSent)
                 watchRoot.showMini()

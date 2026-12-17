@@ -100,6 +100,9 @@ signals:
     // nothing to cycle (see `audio-cycle` in scripts/mpv-osc.lua). As above, the
     // module owns the change.
     void audioCycleRequested();
+    // mpv-status.lua closed the TV Guide info card itself (the knob turned
+    // past its last button).
+    void tvguideInfoClosed();
 
 private slots:
     void onProcessFinished();

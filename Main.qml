@@ -82,6 +82,14 @@ Window {
             "surface": "#000000",
             "accent": "#00D9FF"
         },
+        // 240-MWii: neon light pink and light blue over dark gray.
+        "Neon Pink": {
+            "primary": "#FF9CE6",
+            "secondary": "#9EE6FF",
+            "tertiary": "#5E7A99",
+            "surface": "#262629",
+            "accent": "#7FD8FF"
+        },
         "SMPTE ECR 1-1978": {  // 75% max 0xFF == 0xBF, 40% max 0xFF == 0x66, 7.5% max 0xFF == 0x13; 75/7.5 targets per https://en.wikipedia.org/wiki/SMPTE_color_bars#Analog_NTSC - mixed with 40% in "off channels" to both wash out and improve contrast
             "primary": "#BFBFBF",
             "secondary": "#66BF66",

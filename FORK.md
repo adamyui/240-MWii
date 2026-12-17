@@ -67,6 +67,8 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   update.
 - **Neon Blue theme:** black background with light-blue neon text, icons and
   borders.
+- **Neon Pink theme:** neon light-pink text with light-blue highlights and
+  details over dark gray.
 - **Settings > Interface** switches between **240-MWII** (pointer and tiles)
   and **ORIGINAL** (no pointer, the classic text menu). In settings,
   clicking an option steps through its values.
@@ -508,7 +510,8 @@ By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
   Its buttons: **AUDIO** and **SUBTITLE** (next track), **CROP** (zoom in on
   4:3 shows with bars) and **SLEEP** (power off in 20 / 40 / 60 minutes, or
   off). **Left / Right** (or turning the knob) pick a button, **Select**
-  presses it; **Up** or
+  presses it; with the knob, a turn past the last (or first) button closes
+  the card; **Up** or
   **Back** closes the card, and it closes by itself 8 seconds after the last
   key. It replaces the usual player controls: live TV can't be paused,
   rewound, skipped or stopped (the media keys don't either).
