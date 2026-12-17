@@ -658,11 +658,127 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
         if (cur < to && !out.isEmpty()) out.last().slotEnd = to;
     };
 
+    // A long program from t to slotEnd: it plays in full with ad breaks.
+    auto placeLong = [&](int v, int g, qint64 t, qint64 slotEnd) {
+        const qint64 dur = m_videos[v].durMs;
+        // Plays in full; bumpers to the end of its slot. Most of
+        // that spare time airs as ad breaks inside the video, like real
+        // TV; a short stretch (up to kTailMs, a quarter of it at most)
+        // plus whatever the breaks can't hold follows it. The breaks go
+        // at the video's break points from ad_breaks.json, else evenly
+        // through it: every ~8 min in a half-hour show, ~10 in an hour
+        // one, ~13 in a movie. Bumpers are dealt to the breaks one at a
+        // time in turn, so the breaks come out about even, none longer
+        // than kMaxBreakMs, and only whole ones (none is cut short
+        // mid-show). A break point that gets no bumper doesn't stop the
+        // show; if none does, all of the spare time goes at the end.
+        const qint64 spare = slotEnd - t - dur;
+        QVector<qint64> points = m_videos[v].breaksMs;
+        if (points.isEmpty()) {
+            const qint64 every = dur < 40 * kMinuteMs ? 8 * kMinuteMs
+                               : dur < 70 * kMinuteMs ? 10 * kMinuteMs
+                                                      : 13 * kMinuteMs;
+            // Pieces of about `every` (rounded) → one break between each.
+            const qint64 n = std::max<qint64>(1, (dur + every / 2) / every - 1);
+            for (qint64 k = 1; k <= n; ++k) points << dur * k / (n + 1);
+        }
+        QVector<QVector<int>> breaks(points.size());
+        QVector<qint64> breakLen(points.size(), 0);
+        qint64 budget = spare - std::min(kTailMs, spare / 4);
+        for (bool more = !fillPool.isEmpty(); more; ) {
+            more = false;
+            for (int k = 0; k < points.size(); ++k) {
+                const qint64 bd = m_videos[peekBumper()].durMs;
+                if (bd > budget) { more = false; break; }
+                if (breakLen[k] + bd > kMaxBreakMs) continue;   // this break is full
+                breaks[k] << takeBumper();
+                breakLen[k] += bd;
+                budget -= bd;
+                more = true;
+            }
+        }
+        qint64 cur = t, pos = 0;     // pos: how far into the video
+        for (int k = 0; k < points.size(); ++k) {
+            if (breaks[k].isEmpty()) continue;
+            const qint64 part = points[k] - pos;
+            out.append(Airing{ cur, cur + part, cur + part, v, g, false, false, pos });
+            cur += part;
+            pos = points[k];
+            for (int b : breaks[k]) {
+                const qint64 bd = m_videos[b].durMs;
+                out.append(Airing{ cur, cur + bd, cur + bd, b, g, true, false });
+                cur += bd;
+            }
+        }
+        out.append(Airing{ cur, cur + dur - pos, cur + dur - pos, v, g, false, false, pos });
+        fill(cur + dur - pos, slotEnd, g, false);
+    };
+
     qint64 t = dayStart;
     int group = 0;
     while (t < dayEnd) {
         const qint64 remaining = dayEnd - t;
         fillingAt = t;
+
+        if (cable && remaining <= kCablePlanMs) {
+            // Cable-style, the last few hours before midnight are planned
+            // as a whole so the last program ends right at midnight, not
+            // with a long run of ads: as many programs as fit with the
+            // least ads (a tenth of their length), then the time left is
+            // shared out between them, 5 minutes at a time, as more ads (up
+            // to half a program's length each). That comes out about the
+            // usual quarter.
+            struct Pick { int v; qint64 slot, hi; };
+            QVector<Pick> plan;
+            qint64 used = 0;
+            auto roundUp = [](qint64 ms) { return (ms + kCableStepMs - 1) / kCableStepMs * kCableStepMs; };
+            auto loSlot = [&](qint64 d) { return std::max<qint64>(kCableStepMs, roundUp(d + d / 10)); };
+            auto hiSlot = [&](qint64 d) {
+                return std::max(loSlot(d), (d + d / 2) / kCableStepMs * kCableStepMs);
+            };
+            for (;;) {
+                const qint64 room = remaining - used;
+                fillingAt = t + used;
+                int w = next();
+                if (loSlot(m_videos[w].durMs) > room) {
+                    deferred.append(w);
+                    w = -1;
+                    for (int tries = 0; tries < pool.size() * 2; ++tries) {
+                        const int x = fresh();
+                        if (loSlot(m_videos[x].durMs) <= room) { w = x; break; }
+                        deferred.append(x);
+                    }
+                    if (w < 0) break;
+                }
+                aired(w);
+                const qint64 d = m_videos[w].durMs;
+                plan << Pick{ w, loSlot(d), hiSlot(d) };
+                used += plan.last().slot;
+            }
+            // Share out what's left, then any odd remainder to the last one.
+            qint64 spare = remaining - used;
+            for (bool more = true; more && spare >= kCableStepMs; ) {
+                more = false;
+                for (Pick &p : plan) {
+                    if (spare < kCableStepMs) break;
+                    if (p.slot + kCableStepMs > p.hi) continue;
+                    p.slot += kCableStepMs;
+                    spare -= kCableStepMs;
+                    more = true;
+                }
+            }
+            if (!plan.isEmpty() && spare > 0 && spare < kCableStepMs) {
+                plan.last().slot += spare;
+                spare = 0;
+            }
+            for (const Pick &p : plan) {
+                placeLong(p.v, group++, t, t + p.slot);
+                t += p.slot;
+            }
+            if (t < dayEnd) fill(t, dayEnd, group++, false);
+            break;
+        }
+
         int v = next();
         if (!fits(v, remaining)) {
             // Near midnight: find something that ends by then, never cut.
@@ -708,58 +824,8 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
             fill(cur, blockEnd, g, true);
             t = blockEnd;
         } else {
-            // Plays in full; bumpers to the end of its slot. Most of
-            // that spare time airs as ad breaks inside the video, like real
-            // TV; a short stretch (up to kTailMs, a quarter of it at most)
-            // plus whatever the breaks can't hold follows it. The breaks go
-            // at the video's break points from ad_breaks.json, else evenly
-            // through it: every ~8 min in a half-hour show, ~10 in an hour
-            // one, ~13 in a movie. Bumpers are dealt to the breaks one at a
-            // time in turn, so the breaks come out about even, none longer
-            // than kMaxBreakMs, and only whole ones (none is cut short
-            // mid-show). A break point that gets no bumper doesn't stop the
-            // show; if none does, all of the spare time goes at the end.
             const qint64 slotEnd = t + slotFor(dur);
-            const qint64 spare = slotEnd - t - dur;
-            QVector<qint64> points = m_videos[v].breaksMs;
-            if (points.isEmpty()) {
-                const qint64 every = dur < 40 * kMinuteMs ? 8 * kMinuteMs
-                                   : dur < 70 * kMinuteMs ? 10 * kMinuteMs
-                                                          : 13 * kMinuteMs;
-                // Pieces of about `every` (rounded) → one break between each.
-                const qint64 n = std::max<qint64>(1, (dur + every / 2) / every - 1);
-                for (qint64 k = 1; k <= n; ++k) points << dur * k / (n + 1);
-            }
-            QVector<QVector<int>> breaks(points.size());
-            QVector<qint64> breakLen(points.size(), 0);
-            qint64 budget = spare - std::min(kTailMs, spare / 4);
-            for (bool more = !fillPool.isEmpty(); more; ) {
-                more = false;
-                for (int k = 0; k < points.size(); ++k) {
-                    const qint64 bd = m_videos[peekBumper()].durMs;
-                    if (bd > budget) { more = false; break; }
-                    if (breakLen[k] + bd > kMaxBreakMs) continue;   // this break is full
-                    breaks[k] << takeBumper();
-                    breakLen[k] += bd;
-                    budget -= bd;
-                    more = true;
-                }
-            }
-            qint64 cur = t, pos = 0;     // pos: how far into the video
-            for (int k = 0; k < points.size(); ++k) {
-                if (breaks[k].isEmpty()) continue;
-                const qint64 part = points[k] - pos;
-                out.append(Airing{ cur, cur + part, cur + part, v, g, false, false, pos });
-                cur += part;
-                pos = points[k];
-                for (int b : breaks[k]) {
-                    const qint64 bd = m_videos[b].durMs;
-                    out.append(Airing{ cur, cur + bd, cur + bd, b, g, true, false });
-                    cur += bd;
-                }
-            }
-            out.append(Airing{ cur, cur + dur - pos, cur + dur - pos, v, g, false, false, pos });
-            fill(cur + dur - pos, slotEnd, g, false);
+            placeLong(v, g, t, slotEnd);
             t = slotEnd;
         }
     }

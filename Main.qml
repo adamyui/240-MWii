@@ -98,6 +98,14 @@ Window {
             "surface": "#3A2414",
             "accent": "#9ED35A"
         },
+        // 240-MWii: mint green text, purple details over black.
+        "Mint Grape": {
+            "primary": "#9DFFD6",
+            "secondary": "#C59BFF",
+            "tertiary": "#5E3A99",
+            "surface": "#000000",
+            "accent": "#B07CFF"
+        },
         "SMPTE ECR 1-1978": {  // 75% max 0xFF == 0xBF, 40% max 0xFF == 0x66, 7.5% max 0xFF == 0x13; 75/7.5 targets per https://en.wikipedia.org/wiki/SMPTE_color_bars#Analog_NTSC - mixed with 40% in "off channels" to both wash out and improve contrast
             "primary": "#BFBFBF",
             "secondary": "#66BF66",

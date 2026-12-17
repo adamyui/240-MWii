@@ -70,6 +70,7 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
 - **Neon Pink theme:** neon light-pink text with light-blue highlights and
   details over dark gray.
 - **Harvest theme:** yellow text with orange and green details over brown.
+- **Mint Grape theme:** mint green text with purple details over black.
 - **Settings > Interface** switches between **240-MWII** (pointer and tiles)
   and **ORIGINAL** (no pointer, the classic text menu). In settings,
   clicking an option steps through its values.
@@ -443,8 +444,10 @@ By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
   way cable channels ran movies: a 31-minute episode gets 40 minutes, a
   44-minute one 55, a 95-minute movie 2 hours, so the next program may start
   at :40 or :55. Breaks are spread through it the same way. Shorts blocks
-  stay 30 minutes. Channels on cable-style show **CABLE** in the channel
-  list. A change applies from the next time the guide opens.
+  stay 30 minutes. The last four hours before midnight are planned so the
+  last program ends right at midnight (each one's ads stretch or shrink a
+  little to fit) rather than leaving a long run of ads. Channels on
+  cable-style show **CABLE** in the channel list. A change applies from the next time the guide opens.
 - **Real break points:** put an `ad_breaks.json` in the TV Guide folder
   (next to the channel folders) to have breaks where the episode originally
   cut to commercial. Bumpers are shared out evenly between that episode's
