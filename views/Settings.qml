@@ -60,7 +60,7 @@ FocusScope {
         var items = []
 
         // APPLICATION section
-        var colorOpts = ["Video 1","Late Night","Synthwave","Terminal","T-120","Amber","Kinescope","Neon Blue","Neon Pink","Harvest","Mint Grape","SMPTE ECR 1-1978"]
+        var colorOpts = ["Video 1","Late Night","Synthwave","Terminal","T-120","Amber","Kinescope","Neon Blue","Neon Pink","Harvest","Mint Grape","Garden Party","SMPTE ECR 1-1978"]
         // Adding a new approach to add multiple custom themes at once
         var cThemes = appCore.getCustomColorSchemes()
         if (Object.keys(cThemes).length > 0) {

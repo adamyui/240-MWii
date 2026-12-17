@@ -106,6 +106,14 @@ Window {
             "surface": "#000000",
             "accent": "#B07CFF"
         },
+        // 240-MWii: kelly green text, pastel pink details over warm cream.
+        "Garden Party": {
+            "primary": "#2E8B1E",
+            "secondary": "#4CBB17",
+            "tertiary": "#F2A7C3",
+            "surface": "#FBF1DC",
+            "accent": "#EE8FB4"
+        },
         "SMPTE ECR 1-1978": {  // 75% max 0xFF == 0xBF, 40% max 0xFF == 0x66, 7.5% max 0xFF == 0x13; 75/7.5 targets per https://en.wikipedia.org/wiki/SMPTE_color_bars#Analog_NTSC - mixed with 40% in "off channels" to both wash out and improve contrast
             "primary": "#BFBFBF",
             "secondary": "#66BF66",
