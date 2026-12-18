@@ -65,6 +65,18 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   refreshes the RetroArch and 240p Test Suite tiles' copies in the user
   scripts folder, so their icon and launcher updates arrive with a normal
   update.
+- **Wi-Fi:** Settings shows a pixel Wi-Fi signal icon (top right, next to
+  the IP address): bars for signal strength, an X when not connected, bars
+  filling in turn while connecting, dimmed when Wi-Fi is off.
+  **Settings → Wi-Fi** shows the network you're on and its signal, turns
+  Wi-Fi on and off, and lists the networks in range (strongest first, with
+  CONNECTED / SAVED / LOCKED / OPEN and their bars). Select a new network to
+  type its password on the on-screen keyboard (**ABC** switches to capitals,
+  **#+=** to symbols); a saved one offers Connect / Disconnect / New
+  Password / Forget. It uses NetworkManager (`nmcli`);
+  `install-from-source.sh` adds a polkit rule
+  (`/etc/polkit-1/rules.d/50-240mp-networkmanager.rules`) so the app's
+  service is allowed to change networks.
 - **Neon Blue theme:** black background with light-blue neon text, icons and
   borders.
 - **Neon Pink theme:** neon light-pink text with light-blue highlights and

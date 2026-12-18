@@ -6,3 +6,4 @@ PointerLayer PointerLayer.qml
 PosterTile PosterTile.qml
 TileGrid TileGrid.qml
 OnScreenKeyboard OnScreenKeyboard.qml
+WifiIcon WifiIcon.qml

@@ -138,6 +138,15 @@ Window {
     property string surfaceColor:   (allThemes[currentTheme] || allThemes["Video 1"]).surface
     property string accentColor:    (allThemes[currentTheme] || allThemes["Video 1"]).accent
 
+    // 240-MWii: Wi-Fi status (WifiManager), mirrored here so views bind to
+    // root.* (teardown-safe) rather than the context property.
+    readonly property bool wifiAvailable:  wifiManager.available
+    readonly property bool wifiRadioOn:    wifiManager.radioOn
+    readonly property bool wifiConnected:  wifiManager.connected
+    readonly property bool wifiConnecting: wifiManager.connecting || wifiManager.busy
+    readonly property string wifiSsid:     wifiManager.ssid
+    readonly property int wifiSignal:      wifiManager.signal
+
     readonly property real sw: width
     readonly property real sh: height
 

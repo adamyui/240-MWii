@@ -222,6 +222,16 @@ FocusScope {
             label: "Controls",
             moduleId: ""
         })
+        if (wifiManager.available) {
+            items.push({
+                type: "submenu",
+                key: "wifi",
+                label: "Wi-Fi",
+                value: "",
+                description: "Join a Wi-Fi network or check the signal",
+                moduleId: ""
+            })
+        }
         items.push({
             type: "submenu",
             key: "software_update",
@@ -282,7 +292,22 @@ FocusScope {
         triggeredOnStart: true
         onTriggered: settingsRoot.ipAddress = appCore.localIpAddress()
     }
+    // Wi-Fi: pixel signal bars left of the IP address.
+    WifiIcon {
+        id: wifiIcon
+        visible: root.wifiAvailable
+        strength: root.wifiSignal
+        connected: root.wifiConnected
+        connecting: root.wifiConnecting
+        radioOn: root.wifiRadioOn
+        height: root.sh * 0.0333
+        anchors.right: ipText.visible ? ipText.left : parent.right
+        anchors.rightMargin: ipText.visible ? root.sw * 0.0125 : root.sw * 0.125
+        anchors.top: parent.top
+        anchors.topMargin: root.sh * 0.135
+    }
     Text {
+        id: ipText
         text: settingsRoot.ipAddress
         visible: settingsRoot.ipAddress !== ""
         anchors.top: parent.top
@@ -398,7 +423,9 @@ FocusScope {
                 return
             }
             if (row && row.type === "submenu") {
-                if (row.key === "software_update")
+                if (row.key === "wifi")
+                    settingsRoot.navigateTo("views/WifiSettings.qml", {}, { currentIndex: settingsList.currentIndex })
+                else if (row.key === "software_update")
                     settingsRoot.navigateTo("views/Update.qml", {}, { currentIndex: settingsList.currentIndex })
                 else if (row.key === "remap_controls")
                     settingsRoot.navigateTo("views/RemapControls.qml", {}, { currentIndex: settingsList.currentIndex })
@@ -537,6 +564,32 @@ FocusScope {
                         rightPadding: root.sw * 0.009375 //6
                         bottomPadding: root.sh * 0.00625 //3
                         font.pixelSize:root.sh * 0.05 //24
+                    }
+                    // Wi-Fi row: the network it's on, and its bars.
+                    Text {
+                        visible: modelData.key === "wifi"
+                        text: !root.wifiRadioOn ? "OFF"
+                              : root.wifiConnected ? root.wifiSsid
+                              : root.wifiConnecting ? "CONNECTING" : "NOT CONNECTED"
+                        width: Math.min(implicitWidth, root.sw * 0.3)
+                        elide: Text.ElideRight
+                        color: settingsList.currentIndex === index ? root.surfaceColor : root.primaryColor
+                        font.family: root.globalFont
+                        font.capitalization: Font.AllUppercase
+                        anchors.verticalCenter: parent.verticalCenter
+                        topPadding: root.sh * 0.0041667 //2
+                        bottomPadding: root.sh * 0.00625 //3
+                        font.pixelSize: root.sh * 0.0375
+                    }
+                    WifiIcon {
+                        visible: modelData.key === "wifi"
+                        anchors.verticalCenter: parent.verticalCenter
+                        strength: root.wifiSignal
+                        connected: root.wifiConnected
+                        connecting: root.wifiConnecting
+                        radioOn: root.wifiRadioOn
+                        color: settingsList.currentIndex === index ? root.surfaceColor : root.primaryColor
+                        dimColor: settingsList.currentIndex === index ? root.surfaceColor : root.tertiaryColor
                     }
                     Text {
                         visible: modelData.type === "submenu" || modelData.type === "list_single"

@@ -103,6 +103,26 @@ elif [ -f "$KNOB_COPY" ]; then
     echo "scripts/240mp-knob.py)."
 fi
 
+# Settings > Wi-Fi drives NetworkManager (nmcli) from the 240mp service,
+# which polkit only allows for a desktop session by default: allow it for
+# this user.
+if command -v nmcli >/dev/null 2>&1; then
+    NM_USER="${SUDO_USER:-$USER}"
+    NM_RULE=/etc/polkit-1/rules.d/50-240mp-networkmanager.rules
+    NM_WANT="// 240-MP: Settings > Wi-Fi (install-from-source.sh)
+polkit.addRule(function(action, subject) {
+    if (action.id.indexOf(\"org.freedesktop.NetworkManager.\") === 0 &&
+        subject.user === \"$NM_USER\") {
+        return polkit.Result.YES;
+    }
+});"
+    if [ "$(sudo cat "$NM_RULE" 2>/dev/null)" != "$NM_WANT" ]; then
+        sudo mkdir -p /etc/polkit-1/rules.d
+        printf '%s\n' "$NM_WANT" | sudo tee "$NM_RULE" > /dev/null
+        echo "Wi-Fi settings: allowed $NM_USER to manage networks ($NM_RULE)."
+    fi
+fi
+
 # RetroArch / 240p Test Suite home tiles: setup-retroarch.sh copied their
 # launcher, description and icon into the user scripts folder, so refresh
 # those copies (only for tiles already set up) to pick up repo changes.

@@ -6,6 +6,8 @@ import QtQuick
 //   text        the current entry
 //   accepted()  SEARCH key / Enter on SEARCH
 //   canceled()  Back, or Backspace on an empty entry
+//   exact       true for passwords: lower case, capitals and every symbol
+//               (ABC / #+= keys switch the layer), shown and typed exactly
 //
 // Real keyboard (a remote's built-in keyboard or USB): printable keys type,
 // Backspace deletes, Enter right after typing submits. Arrows and Back keep
@@ -17,12 +19,27 @@ FocusScope {
     property string placeholder: "TYPE TO SEARCH"
     property string acceptLabel: "SEARCH"
     property int maxLength: 80
+    property bool exact: false
+    // exact mode: 0 lower case, 1 capitals, 2 symbols
+    property int layer: 0
 
     signal accepted()
     signal canceled()
 
+    function chars(s) { return s.split("").map(function(k) { return { l: k, w: 1 } }) }
+    readonly property var exactLayers: [
+        [ "1234567890", "qwertyuiop", "asdfghjkl@", "zxcvbnm-_." ],
+        [ "1234567890", "QWERTYUIOP", "ASDFGHJKL@", "ZXCVBNM-_." ],
+        [ "!#$%^&*()~", "-`=+[]{}\\|", ";:'\",.<>/?", "1234567890" ]
+    ]
+    readonly property var exactRows: exactLayers[layer].map(chars).concat([[
+        { l: layer === 1 ? "abc" : "ABC", w: 2, a: "shift" },
+        { l: layer === 2 ? "abc" : "#+=", w: 2, a: "sym" },
+        { l: "SPACE", w: 2, a: "space" }, { l: "DEL", w: 1, a: "del" },
+        { l: osk.acceptLabel, w: 3, a: "go" } ]])
+
     // Rows of keys; w = width in columns (rows add up to 10).
-    readonly property var rows: [
+    readonly property var rows: exact ? exactRows : [
         "1234567890".split("").map(function(k) { return { l: k, w: 1 } }),
         "QWERTYUIOP".split("").map(function(k) { return { l: k, w: 1 } }),
         "ASDFGHJKL'".split("").map(function(k) { return { l: k, w: 1 } }),
@@ -58,11 +75,13 @@ FocusScope {
         if (k.a === "go") { osk.accepted(); return }
         if (k.a === "del") { text = text.slice(0, -1); return }
         if (k.a === "clear") { text = ""; return }
-        type(k.a === "space" ? " " : k.l.toLowerCase())
+        if (k.a === "shift") { layer = layer === 1 ? 0 : 1; return }
+        if (k.a === "sym") { layer = layer === 2 ? 0 : 2; return }
+        type(k.a === "space" ? " " : (exact ? k.l : k.l.toLowerCase()))
     }
     function type(ch) {
         if (text.length >= maxLength) return
-        if (ch === " " && (text === "" || text.slice(-1) === " ")) return
+        if (!exact && ch === " " && (text === "" || text.slice(-1) === " ")) return
         text += ch
     }
 
@@ -148,7 +167,7 @@ FocusScope {
             text: osk.text !== "" ? osk.text : osk.placeholder
             color: osk.text !== "" ? root.primaryColor : root.tertiaryColor
             font.family: root.globalFont
-            font.capitalization: Font.AllUppercase
+            font.capitalization: osk.exact && osk.text !== "" ? Font.MixedCase : Font.AllUppercase
             font.pixelSize: root.sh * 0.042
         }
         Rectangle {
