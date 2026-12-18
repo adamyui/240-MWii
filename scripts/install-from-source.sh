@@ -103,6 +103,19 @@ elif [ -f "$KNOB_COPY" ]; then
     echo "scripts/240mp-knob.py)."
 fi
 
+# Front-panel OLED: the oled-clock service runs ~/oled/clock.py, a copy of
+# scripts/oled-clock.py. Refresh it if it's ours (it names itself 240-MP).
+OLED_COPY="$(eval echo "~${SUDO_USER:-$USER}")/oled/clock.py"
+if [ -f "$OLED_COPY" ] && grep -q "OLED status for 240-MP" "$OLED_COPY"; then
+    if ! cmp -s scripts/oled-clock.py "$OLED_COPY"; then
+        cp scripts/oled-clock.py "$OLED_COPY"
+        if systemctl list-unit-files oled-clock.service >/dev/null 2>&1; then
+            sudo systemctl restart oled-clock.service || true
+        fi
+        echo "OLED clock updated ($OLED_COPY)."
+    fi
+fi
+
 # Settings > Wi-Fi drives NetworkManager (nmcli) from the 240mp service,
 # which polkit only allows for a desktop session by default: allow it for
 # this user.

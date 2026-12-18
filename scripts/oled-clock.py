@@ -2,6 +2,8 @@
 """OLED status for 240-MP.
 Idle: clock and date.  Video playing: VHS tape with spinning reels and a VCR counter.
 Tape moves from the left reel to the right reel as the video progresses.
+After boot it shows the video output the Pi started on (CRT or HDMI) for a
+few seconds; while `240mp-display` switches outputs it shows the new one.
 Brightness: set in 240-MP under Settings > VCR Display Brightness, which saves
 app.oled_brightness (1-16) to 240-MP's config.json; this script watches that
 file and applies changes right away. Commands on CONTROL_SOCKET work too:
@@ -11,6 +13,7 @@ import glob
 import json
 import math
 import os
+import re
 import signal
 import socket
 import sys
@@ -32,11 +35,14 @@ FALLBACK_FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"
 #   "up" / "down"  one step brighter / dimmer (and show the bar)
 #   "show" / "hide"  brightness mode on / off: the bar stays up while on
 #   "toggle"       screen off / on
+#   "switch crt" / "switch hdmi"  240mp-display is rebooting onto that output
 CONTROL_SOCKET = "/tmp/240mp-oled.sock"
 LEVELS = 16                          # brightness steps, 1..LEVELS
 BRIGHTNESS_FILE = os.path.expanduser("~/oled/brightness")
 OVERLAY_SECONDS = 1.5                # bar stays up this long after a step outside brightness mode
 CONFIG_POLL_SECONDS = 0.1            # how often to check 240-MP's config.json
+BOOT_BANNER_SECONDS = 5              # output mode shown this long after start-up
+SWITCH_BANNER_SECONDS = 60           # "switching to" stays up until the reboot
 
 
 def find_config():
@@ -68,6 +74,7 @@ AMPM_FONT = font(12)
 DATE_FONT = font(16)       # "WED DEC 02"
 STATUS_FONT = font(12)     # "PLAY" / "PAUSE" / "BRIGHTNESS"
 COUNTER_FONT = font(16)    # "1:02:05"
+BANNER_FONT = font(34)     # "HDMI" / "CRT"
 
 # Screen layout (128x64, as seen in the enclosure after the 180-degree flip):
 # rows 0-47 are the blue area, rows 48-63 the yellow strip.
@@ -158,8 +165,59 @@ class Brightness:
                 self.dirty = True
         self.wake.set()
 
+    def screen_on_now(self):
+        with self.lock:
+            if not self.screen_on:
+                self.screen_on = True
+                self.dirty = True
+        self.wake.set()
+
     def showing(self):
         return self.screen_on and (self.mode or time.monotonic() < self.shown_until)
+
+
+# --------------------------------------------------------------------------
+# Video output banner: "CRT" / "HDMI" after boot and while switching
+# --------------------------------------------------------------------------
+def booted_output():
+    """CRT or HDMI: the output the Pi booted on (same test as 240mp-display)."""
+    try:
+        with open("/proc/cmdline") as f:
+            cmdline = f.read()
+    except OSError:
+        cmdline = ""
+    if re.search(r"video=Composite-1:[0-9]", cmdline):
+        return "CRT"
+    if re.search(r"video=HDMI-A-1:[0-9n]", cmdline):
+        return "HDMI"
+    for path in glob.glob("/sys/class/drm/card*-HDMI-A-*/status"):
+        try:
+            with open(path) as f:
+                if f.read().strip() == "connected":
+                    return "HDMI"
+        except OSError:
+            pass
+    return "CRT"
+
+
+class Banner:
+    def __init__(self, wake):
+        self.lock = threading.Lock()
+        self.wake = wake
+        self.text, self.switching, self.until = "", False, 0.0
+
+    def show(self, text, seconds, switching=False):
+        with self.lock:
+            self.text, self.switching = text, switching
+            self.until = time.monotonic() + seconds
+        self.wake.set()
+
+    def current(self):
+        """(text, switching) while the banner is up, else None."""
+        with self.lock:
+            if self.text and time.monotonic() < self.until:
+                return self.text, self.switching
+            return None
 
 
 def read_setting(path):
@@ -198,7 +256,7 @@ def start_config_watch(bright):
     threading.Thread(target=loop, daemon=True).start()
 
 
-def start_control(bright):
+def start_control(bright, banner):
     """Listen for brightness commands from the knob script (background thread)."""
     try:
         os.unlink(CONTROL_SOCKET)
@@ -224,6 +282,10 @@ def start_control(bright):
             act = actions.get(msg)
             if act:
                 act()
+            elif msg in (b"switch crt", b"switch hdmi"):
+                bright.set_mode(False)
+                bright.screen_on_now()
+                banner.show(msg.split()[1].decode().upper(), SWITCH_BANNER_SECONDS, switching=True)
 
     threading.Thread(target=loop, daemon=True).start()
     return sock
@@ -360,6 +422,17 @@ def draw_clock(d, now):
     centered_text(d, now.strftime("%a %b %d").upper(), DATE_FONT, WIDTH // 2, box=(YELLOW_TOP, HEIGHT - 1))
 
 
+def draw_banner(d, text, switching):
+    """The video output, big: after boot, or while switching (then rebooting)."""
+    if switching:
+        centered_text(d, "SWITCHING TO", STATUS_FONT, WIDTH // 2, top=1)
+        centered_text(d, text, BANNER_FONT, WIDTH // 2, box=(14, BLUE_BOTTOM))
+        centered_text(d, "REBOOTING", DATE_FONT, WIDTH // 2, box=(YELLOW_TOP, HEIGHT - 1))
+    else:
+        centered_text(d, text, BANNER_FONT, WIDTH // 2, box=(0, BLUE_BOTTOM))
+        centered_text(d, "VIDEO OUTPUT", DATE_FONT, WIDTH // 2, box=(YELLOW_TOP, HEIGHT - 1))
+
+
 def draw_brightness(d, level):
     """Brightness bar over the blue area while the knob is being turned."""
     d.rectangle((0, 0, WIDTH - 1, BLUE_BOTTOM), fill="black")
@@ -385,9 +458,11 @@ def main():
     device = ssd1306(i2c(port=1, address=0x3C), width=WIDTH, height=HEIGHT, rotate=2)
 
     bright = Brightness()
+    banner = Banner(bright.wake)
+    banner.show(booted_output(), BOOT_BANNER_SECONDS)
     start_config_watch(bright)
     try:
-        control = start_control(bright)   # noqa: F841 -- keep the socket open
+        control = start_control(bright, banner)   # noqa: F841 -- keep the socket open
     except OSError as e:
         print(f"oled-clock: control socket disabled ({e})", file=sys.stderr, flush=True)
 
@@ -398,9 +473,12 @@ def main():
         if start - last_poll >= POLL_SECONDS:
             status, last_poll = player_status(), start
         overlay = bright.showing()
+        shown = banner.current()
         if bright.screen_on:
             with canvas(device) as d:
-                if status:
+                if shown:
+                    draw_banner(d, *shown)
+                elif status:
                     if not status["paused"]:
                         angle = (angle + SPIN_PER_FRAME) % (2 * math.pi)
                         status["time"] += 1.0 / FPS      # keep the counter smooth between polls

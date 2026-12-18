@@ -664,12 +664,18 @@ private playlists and Liked Music don't work).
 an analog icon when idle, and a VHS tape with a VCR counter while a video
 plays. It runs from `~/oled/clock.py` as the `oled-clock` service.
 
+**Video output.** For 5 seconds after boot it shows the output the Pi started
+on, **CRT** or **HDMI** (over "VIDEO OUTPUT"), then the clock. When the output
+is switched (holding the knob button 8 s, or `240mp-display crt|hdmi`), it shows
+**SWITCHING TO HDMI** / **CRT** and **REBOOTING** until the Pi goes down.
+
 **Brightness:** Settings → **VCR Display Brightness**. Left/Right changes it
 directly. Select it to adjust: turn the knob (clockwise is brighter) or use
 the arrows, then Select or Back when done. The clock picks the change up from
 `config.json` within a tenth of a second and shows its brightness bar.
 
-Updating the clock after a `git pull`:
+install-from-source.sh refreshes `~/oled/clock.py` and restarts the service
+when the copy there is this script. To update it by hand after a `git pull`:
 
 ```
 cp ~/240-MWii/scripts/oled-clock.py ~/oled/clock.py && sudo systemctl restart oled-clock

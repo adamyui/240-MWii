@@ -31,6 +31,8 @@
 # The first run also keeps config.txt.before-240mp-display and
 # cmdline.txt.before-240mp-display. The HDMI mode is kept in
 # /etc/240mp-display.hdmi-mode.
+# Before rebooting it tells the front-panel OLED (oled-clock.py) the new
+# output, which shows "SWITCHING TO HDMI" / "CRT" until the Pi goes down.
 # Installed to /usr/local/bin/240mp-display by install-from-source.sh.
 set -euo pipefail
 
@@ -148,8 +150,18 @@ hdmi_connected() {
     return 0
 }
 
-maybe_reboot() {
+# Show the new output on the front-panel OLED, if its clock is running.
+oled_notify() {   # oled_notify crt|hdmi
+    local sock="${OLED_SOCKET:-/tmp/240mp-oled.sock}"
+    [ -S "$sock" ] && command -v python3 >/dev/null 2>&1 || return 0
+    python3 -c 'import socket,sys
+s=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM)
+s.sendto(("switch "+sys.argv[2]).encode(),sys.argv[1])' "$sock" "$1" 2>/dev/null || true
+}
+
+maybe_reboot() {   # maybe_reboot crt|hdmi
     if [ "$REBOOT" = 1 ]; then
+        oled_notify "$1"
         echo "Rebooting in 3 seconds (Ctrl+C to cancel; the change applies on the next boot)..."
         sleep 3
         $SUDO systemctl reboot
@@ -180,7 +192,7 @@ case "$MODE" in
     crt)
         set_mode crt
         echo "Display set to crt (composite on, HDMI off)."
-        maybe_reboot
+        maybe_reboot crt
         ;;
     hdmi)
         if [ -n "$ARG" ]; then
@@ -192,7 +204,7 @@ case "$MODE" in
         set_mode hdmi
         echo "Display set to hdmi ($(hdmi_mode))."
         echo "Use HDMI0, the micro-HDMI port next to the USB-C power socket."
-        maybe_reboot
+        maybe_reboot hdmi
         ;;
     auto|remember|forget|list)
         echo "Auto mode isn't available with full KMS. Use 240mp-display crt / hdmi,"
