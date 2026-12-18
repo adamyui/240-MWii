@@ -1,6 +1,7 @@
 #include "WifiManager.h"
 
 #include <QHash>
+#include <QHostInfo>
 #include <QPointer>
 #include <QProcess>
 #include <QStandardPaths>
@@ -151,6 +152,64 @@ void WifiManager::refresh() {
                 self->m_refreshing = false;
                 if (changed) emit self->statusChanged();
             });
+        });
+    });
+}
+
+// ── Connection check ────────────────────────────────────────────────────────
+
+void WifiManager::checkConnection() {
+    if (!m_available || m_checking || m_device.isEmpty()) return;
+    m_checking = true;
+    QPointer<WifiManager> self(this);
+    nmcli({ "-t", "-f", "IP4.ADDRESS,IP4.GATEWAY,IP4.DNS", "device", "show", m_device },
+          [self](int code, const QString &out, const QString &) {
+        if (!self) return;
+        auto r = std::make_shared<QVariantMap>();
+        QString ip, gw, dns;
+        if (code == 0) {
+            for (const QString &line : out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+                const int c = line.indexOf(QLatin1Char(':'));
+                if (c < 0) continue;
+                const QString key = line.left(c), val = line.mid(c + 1).trimmed();
+                if (key.startsWith(QLatin1String("IP4.ADDRESS")) && ip.isEmpty()) ip = val.section(QLatin1Char('/'), 0, 0);
+                else if (key == QLatin1String("IP4.GATEWAY")) gw = val;
+                else if (key.startsWith(QLatin1String("IP4.DNS")) && dns.isEmpty()) dns = val;
+            }
+        }
+        (*r)[QStringLiteral("ip")] = ip;
+        (*r)[QStringLiteral("gateway")] = gw;
+        (*r)[QStringLiteral("dns")] = dns;
+        qInfo("[WifiManager] check: ip %s gateway %s dns %s", qPrintable(ip), qPrintable(gw), qPrintable(dns));
+
+        // Three tests at once; report when all are in.
+        auto left = std::make_shared<int>(3);
+        auto done = [self, r, left](const char *key, bool ok) {
+            if (!self) return;
+            (*r)[QString::fromLatin1(key)] = ok;
+            qInfo("[WifiManager] check: %s %s", key, ok ? "ok" : "FAILED");
+            if (--*left) return;
+            self->m_checking = false;
+            emit self->checkFinished(*r);
+        };
+        auto ping = [self, done](const QString &host, const char *key) {
+            if (host.isEmpty()) { done(key, false); return; }
+            auto *p = new QProcess(self);
+            QObject::connect(p, &QProcess::finished, self, [p, done, key](int c, QProcess::ExitStatus st) {
+                done(key, st == QProcess::NormalExit && c == 0);
+                p->deleteLater();
+            });
+            QObject::connect(p, &QProcess::errorOccurred, self, [p, done, key](QProcess::ProcessError e) {
+                if (e != QProcess::FailedToStart) return;
+                done(key, false);
+                p->deleteLater();
+            });
+            p->start(QStringLiteral("ping"), { "-c", "2", "-W", "2", host });
+        };
+        ping(gw, "router");
+        ping(QStringLiteral("1.1.1.1"), "internet");
+        QHostInfo::lookupHost(QStringLiteral("deb.debian.org"), self.data(), [done](const QHostInfo &h) {
+            done("names", h.error() == QHostInfo::NoError && !h.addresses().isEmpty());
         });
     });
 }

@@ -29,7 +29,25 @@ FocusScope {
     property var menuOptions: []
     property bool keyboardOpen: false
 
-    readonly property var rows: [{ kind: "radio" }, { kind: "scan" }].concat(
+    // Connection check (WifiManager.checkConnection): run on opening, after
+    // joining, and from CHECK CONNECTION.
+    property var check: null
+    property bool checking: false
+    function runCheck() {
+        if (!root.wifiConnected) { check = null; return }
+        checking = true
+        wifiManager.checkConnection()
+    }
+    function okText(v) { return v ? "OK" : "NO" }
+    // What the check means, in a few words.
+    readonly property string checkVerdict: !check ? ""
+        : check.ip === "" ? "NO ADDRESS FROM THE ROUTER"
+        : !check.router ? "CAN'T REACH THE ROUTER - WRONG NETWORK OR TOO FAR?"
+        : !check.internet ? "ROUTER OK BUT NO INTERNET"
+        : !check.names ? "INTERNET OK BUT NAME LOOKUPS FAIL (DNS)"
+        : "ALL GOOD"
+
+    readonly property var rows: [{ kind: "radio" }, { kind: "scan" }, { kind: "check" }].concat(
         nets.map(function(n) { return { kind: "net", net: n } }))
 
     function say(text, bad) {
@@ -49,7 +67,7 @@ FocusScope {
         if (ssid !== "") {
             i = 1
             for (var k = 0; k < nets.length; k++)
-                if (nets[k].ssid === ssid) { i = k + 2; break }
+                if (nets[k].ssid === ssid) { i = k + 3; break }
         }
         list.currentIndex = Math.min(Math.max(0, i), rows.length - 1)
     }
@@ -57,14 +75,25 @@ FocusScope {
     Connections {
         target: wifiManager
         function onNetworksChanged() { wifiRoot.syncNets() }
-        function onConnectFinished(ok, msg) { wifiRoot.say(msg, !ok) }
+        function onConnectFinished(ok, msg) {
+            wifiRoot.say(msg, !ok)
+            if (ok) checkDelay.restart()
+        }
+        function onCheckFinished(result) {
+            wifiRoot.check = result
+            wifiRoot.checking = false
+        }
         function onActionFinished(ok, msg) { wifiRoot.say(msg, !ok) }
     }
+
+    // The new connection needs a moment for its address.
+    Timer { id: checkDelay; interval: 3000; onTriggered: wifiRoot.runCheck() }
 
     Component.onCompleted: {
         syncNets()
         wifiManager.refresh()
         wifiManager.scan()
+        runCheck()
     }
 
     function activate(i) {
@@ -72,6 +101,7 @@ FocusScope {
         if (!r) return
         if (r.kind === "radio") { wifiManager.setRadio(!root.wifiRadioOn); return }
         if (r.kind === "scan") { wifiManager.scan(); return }
+        if (r.kind === "check") { runCheck(); return }
         var n = r.net
         target = n
         if (n.active || n.known) {
@@ -102,7 +132,7 @@ FocusScope {
     function openKeyboard() {
         message = ""
         keyboard.text = ""
-        keyboard.layer = 0
+        keyboard.keyLayer = 0
         keyboardOpen = true
         keyboard.forceActiveFocus()
     }
@@ -166,16 +196,50 @@ FocusScope {
         }
     }
 
+    // Address and check results, two small lines.
+    Column {
+        id: checkBox
+        visible: !wifiRoot.keyboardOpen
+        anchors.top: statusRow.bottom
+        anchors.topMargin: root.sh * 0.008
+        anchors.left: statusRow.left
+        spacing: root.sh * 0.004
+        Text {
+            text: !root.wifiConnected ? ""
+                  : !wifiRoot.check ? (wifiRoot.checking ? "CHECKING..." : "")
+                  : "IP " + (wifiRoot.check.ip || "NONE") + "   ROUTER " + (wifiRoot.check.gateway || "NONE")
+            color: root.secondaryColor
+            font.family: root.globalFont
+            font.pixelSize: root.sh * 0.0258
+        }
+        Text {
+            visible: !!wifiRoot.check && root.wifiConnected
+            text: !wifiRoot.check ? ""
+                  : "ROUTER:" + wifiRoot.okText(wifiRoot.check.router)
+                    + "  INTERNET:" + wifiRoot.okText(wifiRoot.check.internet)
+                    + "  DNS:" + wifiRoot.okText(wifiRoot.check.names)
+            color: root.secondaryColor
+            font.family: root.globalFont
+            font.pixelSize: root.sh * 0.0258
+        }
+        Text {
+            text: wifiRoot.checking && wifiRoot.check ? "CHECKING..." : wifiRoot.checkVerdict
+            color: wifiRoot.checkVerdict === "ALL GOOD" ? root.secondaryColor : root.accentColor
+            font.family: root.globalFont
+            font.pixelSize: root.sh * 0.0258
+        }
+    }
+
     ListView {
         id: list
         visible: !wifiRoot.keyboardOpen
         model: wifiRoot.rows
         anchors.top: parent.top
         anchors.left: parent.left
-        anchors.topMargin: root.sh * 0.26
+        anchors.topMargin: root.sh * 0.355
         anchors.leftMargin: root.sw * 0.115625
         width: root.sw * 0.76875
-        height: root.sh * 0.5
+        height: root.sh * 0.41
         clip: true
         focus: true
         keyNavigationWraps: true
@@ -207,6 +271,7 @@ FocusScope {
                 elide: Text.ElideRight
                 text: modelData.kind === "radio" ? "Wi-Fi"
                       : modelData.kind === "scan" ? (wifiRoot.scanning ? "Scanning..." : "Scan Again")
+                      : modelData.kind === "check" ? (wifiRoot.checking ? "Checking..." : "Check Connection")
                       : rowItem.net.ssid
                 color: rowItem.sel ? root.surfaceColor : root.primaryColor
                 font.family: root.globalFont
@@ -257,7 +322,7 @@ FocusScope {
     Text {
         visible: !wifiRoot.keyboardOpen && wifiRoot.nets.length === 0
         anchors.top: list.top
-        anchors.topMargin: root.sh * 0.0583333 * 2.4
+        anchors.topMargin: root.sh * 0.0583333 * 3.4
         anchors.left: list.left
         anchors.leftMargin: root.sw * 0.009375
         text: wifiRoot.scanning ? "LOOKING FOR NETWORKS..."

@@ -5,6 +5,7 @@
 #include <QStringList>
 #include <QTimer>
 #include <QVariantList>
+#include <QVariantMap>
 #include <functional>
 
 // 240-MWii: Wi-Fi status and networks, through NetworkManager's nmcli.
@@ -57,6 +58,11 @@ public:
     // Delete the saved password / settings for a network.
     Q_INVOKABLE void forget(const QString &ssid);
     Q_INVOKABLE void setRadio(bool on);
+    // Check the connection end to end; ends with checkFinished(result):
+    //   { ip, gateway, dns, router, internet, names }
+    // ip / gateway / dns: addresses ("" if none); router: the router answers
+    // a ping; internet: 1.1.1.1 answers a ping; names: a name lookup works.
+    Q_INVOKABLE void checkConnection();
 
 signals:
     void statusChanged();
@@ -64,6 +70,7 @@ signals:
     void busyChanged();
     void connectFinished(bool ok, const QString &message);
     void actionFinished(bool ok, const QString &message);
+    void checkFinished(const QVariantMap &result);
 
 private:
     using Done = std::function<void(int exitCode, const QString &out, const QString &err)>;
@@ -85,6 +92,7 @@ private:
     bool m_scanning = false;
     bool m_busy = false;
     bool m_refreshing = false;
+    bool m_checking = false;
     QVariantList m_networks;
     QMultiHash<QString, QString> m_known;     // SSID → UUID
 };

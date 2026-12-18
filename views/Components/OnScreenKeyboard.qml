@@ -21,7 +21,7 @@ FocusScope {
     property int maxLength: 80
     property bool exact: false
     // exact mode: 0 lower case, 1 capitals, 2 symbols
-    property int layer: 0
+    property int keyLayer: 0   // (not `layer`: Item.layer is built in)
 
     signal accepted()
     signal canceled()
@@ -32,9 +32,9 @@ FocusScope {
         [ "1234567890", "QWERTYUIOP", "ASDFGHJKL@", "ZXCVBNM-_." ],
         [ "!#$%^&*()~", "-`=+[]{}\\|", ";:'\",.<>/?", "1234567890" ]
     ]
-    readonly property var exactRows: exactLayers[layer].map(chars).concat([[
-        { l: layer === 1 ? "abc" : "ABC", w: 2, a: "shift" },
-        { l: layer === 2 ? "abc" : "#+=", w: 2, a: "sym" },
+    readonly property var exactRows: exactLayers[keyLayer].map(chars).concat([[
+        { l: keyLayer === 1 ? "abc" : "ABC", w: 2, a: "shift" },
+        { l: keyLayer === 2 ? "abc" : "#+=", w: 2, a: "sym" },
         { l: "SPACE", w: 2, a: "space" }, { l: "DEL", w: 1, a: "del" },
         { l: osk.acceptLabel, w: 3, a: "go" } ]])
 
@@ -75,8 +75,8 @@ FocusScope {
         if (k.a === "go") { osk.accepted(); return }
         if (k.a === "del") { text = text.slice(0, -1); return }
         if (k.a === "clear") { text = ""; return }
-        if (k.a === "shift") { layer = layer === 1 ? 0 : 1; return }
-        if (k.a === "sym") { layer = layer === 2 ? 0 : 2; return }
+        if (k.a === "shift") { keyLayer = keyLayer === 1 ? 0 : 1; return }
+        if (k.a === "sym") { keyLayer = keyLayer === 2 ? 0 : 2; return }
         type(k.a === "space" ? " " : (exact ? k.l : k.l.toLowerCase()))
     }
     function type(ch) {

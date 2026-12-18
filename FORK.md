@@ -73,7 +73,11 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   CONNECTED / SAVED / LOCKED / OPEN and their bars). Select a new network to
   type its password on the on-screen keyboard (**ABC** switches to capitals,
   **#+=** to symbols); a saved one offers Connect / Disconnect / New
-  Password / Forget. It uses NetworkManager (`nmcli`);
+  Password / Forget. **Check Connection** (also run on opening the screen
+  and after joining) shows the Pi's IP and router address and whether the
+  router, the internet and name lookups (DNS) answer, with a one-line
+  verdict such as "CAN'T REACH THE ROUTER - WRONG NETWORK OR TOO FAR?".
+  It uses NetworkManager (`nmcli`);
   `install-from-source.sh` adds a polkit rule
   (`/etc/polkit-1/rules.d/50-240mp-networkmanager.rules`) so the app's
   service is allowed to change networks.

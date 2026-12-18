@@ -517,6 +517,22 @@ Window {
             }
         }
 
+        // 240-MWii: a screen that fails to load (a QML error) would leave a
+        // black screen with nothing to take keys; go back to the last one.
+        onStatusChanged: {
+            if (status !== Loader.Error) return
+            console.warn("[Main] couldn't load " + source + "; going back")
+            if (root.appNavStack.length === 0) {
+                if (String(source).indexOf("views/ModuleList.qml") < 0) setSource("views/ModuleList.qml")
+                return
+            }
+            var prev = root.appNavStack.pop()
+            root.appCurrentParams = prev.params
+            Qt.callLater(function() {
+                moduleLoader.setSource(prev.source, { "navParams": prev.params, "navListState": prev.listState || {} })
+            })
+        }
+
         onLoaded: {
             root.knobItem = null
             root.knobGrid = null
