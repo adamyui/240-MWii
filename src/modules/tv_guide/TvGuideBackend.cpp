@@ -272,7 +272,6 @@ void TvGuideBackend::finishScan() {
         const auto c = m_cache.constFind(v.path);
         if (c != m_cache.constEnd()) v.durMs = c->durMs;
     }
-    loadAdBreaks();
     loadTimeOfDay();
 
     // Jellyfin sources join their channel's programs, or its bumpers for a
@@ -301,6 +300,7 @@ void TvGuideBackend::finishScan() {
                     v.show = o["show"].toString();
                     v.episode = o["episode"].toString();
                     v.durMs = qint64(o["durMs"].toDouble());
+                    v.serverPath = o["path"].toString();
                     v.remote = true;
                     (src.bumpers ? ch.bumpers : ch.videos) << int(m_videos.size());
                     m_videos << v;
@@ -308,6 +308,7 @@ void TvGuideBackend::finishScan() {
             }
         }
     }
+    loadAdBreaks();                                // after the Jellyfin videos join
 
     QVector<Channel> kept;
     for (Channel ch : m_channels) {
@@ -332,13 +333,20 @@ void TvGuideBackend::finishScan() {
               + QStringLiteral("\nAND THAT JELLYFIN IS SIGNED IN"));
 }
 
-// Ad break points: <TV Guide folder>/ad_breaks.json, as
-//   { "episodes": { "<path under the TV Guide folder>":
-//                     { "duration": seconds, "breaks": [seconds, …] } } }
-// A file whose length no longer matches (replaced since the breaks were
-// found) is ignored, as are points within 10 s of either end.
+// Ad break points: ad_breaks.json in the TV Guide folder (or, failing that,
+// 240-MP's data folder, next to config.json), as
+//   { "episodes": { "<path>": { "duration": seconds, "breaks": [seconds, …] } } }
+// <path> is the file's path under the TV Guide folder, or its path under any
+// folder: an entry matches every video whose path ends with it. So a file
+// made by scripts/find-ad-breaks.py on the Jellyfin server ("Futurama/Season
+// 1/E01.mkv" under its TV Shows folder) matches the Jellyfin episode stored
+// at D:\Media\TV Shows\Futurama\Season 1\E01.mkv. A video whose length no
+// longer matches (replaced since the breaks were found) is ignored, as are
+// points within 10 s of either end. Videos not listed, or listed with no
+// breaks, get evenly spaced breaks.
 void TvGuideBackend::loadAdBreaks() {
     QFile f(QDir(m_root).filePath(QStringLiteral("ad_breaks.json")));
+    if (!f.exists()) f.setFileName(m_dataRoot + QStringLiteral("/ad_breaks.json"));
     if (!f.open(QIODevice::ReadOnly)) return;
     QJsonParseError err;
     const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &err);
@@ -348,20 +356,39 @@ void TvGuideBackend::loadAdBreaks() {
         return;
     }
     const QJsonObject eps = doc.object().value(QStringLiteral("episodes")).toObject();
-    // Also match ignoring case (and \ for /), for files named on Windows.
+    // Also match ignoring case (and \ for /), for files named on Windows,
+    // and by the end of the path: entries by their file name, then checked.
+    auto norm = [](QString p) { return p.replace(QLatin1Char('\\'), QLatin1Char('/')).toLower(); };
     QHash<QString, QJsonObject> loose;
-    for (auto it = eps.constBegin(); it != eps.constEnd(); ++it)
-        loose.insert(QString(it.key()).replace(QLatin1Char('\\'), QLatin1Char('/')).toLower(),
-                     it.value().toObject());
+    QMultiHash<QString, QString> byName;           // file name → normalized key
+    for (auto it = eps.constBegin(); it != eps.constEnd(); ++it) {
+        const QString k = norm(it.key());
+        loose.insert(k, it.value().toObject());
+        byName.insert(k.section(QLatin1Char('/'), -1), k);
+    }
 
     const QDir root(m_root);
     int matched = 0, stale = 0;
     for (Video &v : m_videos) {
         v.breaksMs.clear();
-        if (v.remote || v.durMs <= 0) continue;
-        const QString rel = root.relativeFilePath(v.path);
-        QJsonObject e = eps.value(rel).toObject();
-        if (e.isEmpty()) e = loose.value(rel.toLower());
+        if (v.durMs <= 0) continue;
+        const QString full = norm(v.remote ? v.serverPath : v.path);
+        if (full.isEmpty()) continue;
+        QJsonObject e;
+        if (!v.remote) {
+            const QString rel = root.relativeFilePath(v.path);
+            e = eps.value(rel).toObject();
+            if (e.isEmpty()) e = loose.value(norm(rel));
+        }
+        if (e.isEmpty()) {
+            const QString name = full.section(QLatin1Char('/'), -1);
+            for (auto it = byName.constFind(name); it != byName.constEnd() && it.key() == name; ++it) {
+                if (full == it.value() || full.endsWith(QLatin1Char('/') + it.value())) {
+                    e = loose.value(it.value());
+                    break;
+                }
+            }
+        }
         if (e.isEmpty()) continue;
         const double listed = e.value(QStringLiteral("duration")).toDouble();
         if (listed > 0 && qAbs(qint64(listed * 1000.0) - v.durMs) > 5000) { ++stale; continue; }
@@ -1353,7 +1380,7 @@ void TvGuideBackend::jellyfinBrowse(const QString &parentId, const QString &pare
     });
 }
 
-// Jellyfin item list → [{ id, show, episode, durMs }] (playable videos only).
+// Jellyfin item list → [{ id, show, episode, durMs, path }] (playable videos only).
 QJsonArray TvGuideBackend::parseRemoteItems(const QByteArray &body) {
     static const QStringList kVideoTypes = { "Episode", "Movie", "Video", "MusicVideo" };
     QJsonArray out;
@@ -1376,7 +1403,8 @@ QJsonArray TvGuideBackend::parseRemoteItems(const QByteArray &body) {
                               .arg(name);
         }
         out << QJsonObject{ { "id", o["Id"].toString() }, { "show", show },
-                            { "episode", episode }, { "durMs", ticks / 10000.0 } };
+                            { "episode", episode }, { "durMs", ticks / 10000.0 },
+                            { "path", o["Path"].toString() } };
     }
     return out;
 }
@@ -1421,6 +1449,7 @@ void TvGuideBackend::startRemote() {
             // Episodes in airing order (season, then episode); others by name.
             q.addQueryItem("SortBy", "SeriesSortName,ParentIndexNumber,IndexNumber,SortName");
         }
+        q.addQueryItem("Fields", "Path");          // matched against ad_breaks.json
         q.addQueryItem("EnableImages", "false");
         q.addQueryItem("EnableUserData", "false");
         url.setQuery(q);

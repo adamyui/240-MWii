@@ -147,6 +147,7 @@ private:
         qint64  durMs = 0;
         bool    remote = false;   // a Jellyfin stream (path is its URL)
         QString stillPath;        // Jellyfin: the original file, for preview frames
+        QString serverPath;       // Jellyfin: the file's path on the server (for ad_breaks.json)
         QVector<qint64> breaksMs; // ad break points from ad_breaks.json (sorted)
     };
     struct Channel {
@@ -173,7 +174,7 @@ private:
     void saveCache() const;
     void probeNext();
     void finishScan();
-    void loadAdBreaks();          // <TV Guide folder>/ad_breaks.json → Video::breaksMs
+    void loadAdBreaks();          // ad_breaks.json → Video::breaksMs (SSD and Jellyfin videos)
     void loadTimeOfDay();         // <TV Guide folder>/time_of_day.json → m_moods
     // Side-bar detection for local bumpers (one ffmpeg at a time, low priority).
     void loadCrops();

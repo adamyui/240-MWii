@@ -479,10 +479,30 @@ By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
         { "duration": 1434.2, "breaks": [727.1, 1132.0] } } }
   ```
 
-  Paths are relative to the TV Guide folder, times are in seconds. An entry
-  whose `duration` no longer matches the file (it was replaced) is ignored.
-  Videos under 12 minutes air in shorts blocks and don't use break points.
-  Restart 240-MP after changing the file.
+  Times are in seconds. A path can be relative to the TV Guide folder, or
+  the end of the file's path anywhere: `Futurama/Season 1/E01.mkv` matches
+  any video whose path ends that way, including **Jellyfin episodes**, which
+  are matched by the file's path on the Jellyfin server. An entry whose
+  `duration` no longer matches the file (it was replaced) is ignored, and
+  one with `"breaks": []` gets the usual evenly spaced breaks. Videos under
+  12 minutes air in shorts blocks and don't use break points. If the TV
+  Guide folder has no `ad_breaks.json`, the guide looks for one in 240-MP's
+  data folder (`~/.local/share/240-MP/`, next to `config.json`). Reopen the
+  guide after changing the file.
+
+  **Finding break points automatically:** `scripts/find-ad-breaks.py FOLDER`
+  (Python 3 and ffmpeg; run it on the computer that has the files, such as
+  the Jellyfin server) checks every video in FOLDER and writes
+  `FOLDER/ad_breaks.json`. A break where a broadcast went to commercial is a
+  fade to black with silence at the same moment: the script finds the
+  silences from the soundtrack, checks the picture at each for black (and at
+  chapter marks, which on many discs sit at the act breaks), and keeps the
+  strongest, spread through the episode. About 10–30 seconds per episode.
+  Shows that cut straight between scenes (many DVD and streaming releases)
+  get `"breaks": []`. Run it again after adding episodes: it only checks new
+  or changed files (`--force` checks everything). Copy the file to the
+  Pi's TV Guide folder or data folder, for example from the server:
+  `scp "D:\Media\TV Shows\ad_breaks.json" sudobudo@<pi>:~/.local/share/240-MP/`.
 - **Short videos** (under 12 minutes, like Classic Cartoons) are packed into
   **30-minute blocks**, and bumpers fill the end of each block.
 - **Around midnight** only videos that finish by midnight are picked.
