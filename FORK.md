@@ -596,11 +596,16 @@ Jellyfin-only channel, leave its folder empty. Delete a channel's folder from
 the SSD and the channel disappears from the guide and from this list the next
 time they open; its sources are remembered, so putting the folder back brings
 them back. (If the whole TV Guide folder is missing, e.g. the SSD isn't
-mounted, channels with Jellyfin sources still air from Jellyfin alone.) Videos stream at the
-Jellyfin module's **Video Quality** (Settings → Jellyfin): at 480p, say,
-the server converts them to 480p while they play, so 4K videos start
-quickly. On **Direct Play** they stream as the original file. A changed
-setting applies the next time the guide opens. The guide asks Jellyfin for each source's videos every time
+mounted, channels with Jellyfin sources still air from Jellyfin alone.) Videos stream at
+**Settings → TV Guide → Jellyfin Quality**: **480p**, **576p** or **720p**
+has the server convert them to that size while they play (far less to send,
+so fewer stalls over Wi-Fi, and 4K videos start quickly; 480p is all a CRT
+shows), **Original** streams the file as it is, and **Same as Jellyfin**
+(the default) follows the Jellyfin module's **Video Quality**. A changed
+setting applies the next time the guide opens. Streamed programs buffer 5
+seconds before carrying on after a stall (rather than stopping again and
+again), and `install-from-source.sh` turns off the Pi's Wi-Fi power saving,
+which slows streams on a weaker signal. The guide asks Jellyfin for each source's videos every time
 it opens and keeps the list in `tv_guide_remote.json`. If the server doesn't
 answer within a few seconds, the guide uses the list it got last time, so the
 schedule stays the same: those programs show COULD NOT PLAY THIS PROGRAM until

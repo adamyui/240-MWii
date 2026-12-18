@@ -1112,8 +1112,15 @@ TvGuideBackend::JellyfinAuth TvGuideBackend::jellyfinAuth() const {
 QString TvGuideBackend::jellyfinQuality() const {
     QFile f(m_dataRoot + "/config.json");
     if (!f.open(QIODevice::ReadOnly)) return QStringLiteral("auto");
-    return QJsonDocument::fromJson(f.readAll()).object()["modules"].toObject()
-               ["com.240mp.jellyfin"].toObject()["video_quality"].toString(QStringLiteral("auto"));
+    const QJsonObject modules = QJsonDocument::fromJson(f.readAll()).object()["modules"].toObject();
+    // TV Guide > Jellyfin Quality: 480p / 576p / 720p transcode on the
+    // server to that size and bitrate (much less to send over Wi-Fi; the CRT
+    // shows 480 lines anyway); Original sends the file as it is.
+    const QString own = modules[kModuleId].toObject()["stream_quality"].toString().trimmed().toLower();
+    if (own == QLatin1String("original")) return QStringLiteral("auto");
+    if (own == QLatin1String("480p") || own == QLatin1String("576p") || own == QLatin1String("720p"))
+        return own;
+    return modules["com.240mp.jellyfin"].toObject()["video_quality"].toString(QStringLiteral("auto"));
 }
 
 QString TvGuideBackend::jellyfinStreamUrl(const JellyfinAuth &auth, const QString &id,
@@ -1617,6 +1624,17 @@ QStringList TvGuideBackend::volumeLevelingArgs() const {
     return {
         QStringLiteral("--af-append=lavfi=[dynaudnorm=f=250:g=11:p=0.9:m=8]"),
         QStringLiteral("--af-append=lavfi=[alimiter=limit=0.9:level=0]"),
+    };
+}
+
+// mpv waits for 5 s of video before carrying on after a stall (default 1 s,
+// which on a weak link gives a stutter of short stops), and gives a slow
+// server 30 s before giving up.
+QStringList TvGuideBackend::streamArgs() const {
+    return {
+        QStringLiteral("--cache=yes"),
+        QStringLiteral("--cache-pause-wait=5"),
+        QStringLiteral("--network-timeout=30"),
     };
 }
 

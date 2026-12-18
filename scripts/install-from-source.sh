@@ -123,6 +123,27 @@ polkit.addRule(function(action, subject) {
     fi
 fi
 
+# Wi-Fi power saving makes the Pi's Wi-Fi doze between packets, which on a
+# weaker signal means slow, stuttering streams. Turn it off for every Wi-Fi
+# connection (NetworkManager reads this when a connection comes up), and
+# right now for the current one.
+if command -v nmcli >/dev/null 2>&1; then
+    PS_CONF=/etc/NetworkManager/conf.d/240mp-wifi-powersave.conf
+    PS_WANT="# 240-MP (install-from-source.sh): Wi-Fi power saving off
+[connection]
+wifi.powersave = 2"
+    if [ "$(sudo cat "$PS_CONF" 2>/dev/null)" != "$PS_WANT" ]; then
+        sudo mkdir -p /etc/NetworkManager/conf.d
+        printf '%s\n' "$PS_WANT" | sudo tee "$PS_CONF" > /dev/null
+        echo "Wi-Fi power saving: off from the next connection ($PS_CONF)."
+    fi
+    if command -v iw >/dev/null 2>&1; then
+        for dev in $(nmcli -t -f DEVICE,TYPE device status | awk -F: '$2=="wifi"{print $1}'); do
+            sudo iw dev "$dev" set power_save off 2>/dev/null || true
+        done
+    fi
+fi
+
 # RetroArch / 240p Test Suite home tiles: setup-retroarch.sh copied their
 # launcher, description and icon into the user scripts folder, so refresh
 # those copies (only for tiles already set up) to pick up repo changes.

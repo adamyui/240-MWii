@@ -53,6 +53,14 @@
       "description": "Evens out loud and quiet shows, commercials\nand bumpers (the jumps between them)"
     },
     {
+      "key": "stream_quality",
+      "label": "Jellyfin Quality",
+      "type": "list_single",
+      "options": ["Same as Jellyfin", "480p", "576p", "720p", "Original"],
+      "default": "Same as Jellyfin",
+      "description": "Lower = less to send over Wi-Fi, fewer stalls\n480p suits a CRT. Applies when the guide reopens"
+    },
+    {
       "key": "jellyfin_sources",
       "label": "TV Guide Sources",
       "type": "view",

@@ -339,6 +339,7 @@ FocusScope {
             var jfToken = a.remote ? tvGuideBackend.jellyfinToken() : ""
             // Volume Leveling (TV Guide setting): even out loud / quiet videos.
             var level = tvGuideBackend.volumeLevelingArgs()
+            if (a.remote) level = level.concat(tvGuideBackend.streamArgs())
             if (asRun) {
                 // The EDL already starts at the live offset and ends at the
                 // program's last bumper.

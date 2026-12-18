@@ -101,6 +101,9 @@ public:
     Q_INVOKABLE void requestPreview(int channel);
     // mpv arguments for Volume Leveling (empty when it's OFF).
     Q_INVOKABLE QStringList volumeLevelingArgs() const;
+    // mpv options for a program streamed from Jellyfin: ride out Wi-Fi dips
+    // (buffer a few seconds before resuming after a stall).
+    Q_INVOKABLE QStringList streamArgs() const;
 
     // ── Jellyfin sources ──
     // Every channel name (folders + Jellyfin-only): [{ name, sources, folder }]
@@ -196,7 +199,9 @@ private:
     JellyfinAuth jellyfinAuth() const;      // from the Jellyfin module's jellyfin_auth.json
     // The stream URL for a Jellyfin item: the original file under Direct Play,
     // else an HLS transcode capped like the Jellyfin module's Video Quality.
-    QString jellyfinQuality() const;        // the Jellyfin module's video_quality
+    // TV Guide's Jellyfin Quality, or (Same as Jellyfin) the Jellyfin
+    // module's video_quality.
+    QString jellyfinQuality() const;
     static QString jellyfinStreamUrl(const JellyfinAuth &auth, const QString &id,
                                      const QString &quality);
     QNetworkRequest jellyfinRequest(const JellyfinAuth &auth, const QUrl &url) const;
