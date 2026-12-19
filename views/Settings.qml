@@ -38,6 +38,43 @@ FocusScope {
         appCore.save_setting("", row.key, String(v))
     }
 
+    // --- HDMI Resolution: the screen mode is set when 240-MP starts, so a
+    // change restarts the app (exit 11: the 240mp service relaunches it in
+    // about 5 s), 3 s after the last press so the options can be stepped
+    // through. Only on HDMI under the service; elsewhere it applies next start.
+    // Remembered per screen (app.hdmi_resolutions.<screen key>), so the
+    // projector and the VGA CRT each keep their own.
+    function hdmiDescription(value) {
+        var base = "For " + (root.hdmiScreen.name || "this screen") + ". 720P is smoothest; AUTO is the screen's own mode"
+        if (!settingsRoot.autostartSession)
+            return base + "\nApplies the next time 240-MP starts"
+        if (value !== root.hdmiStartMode)
+            return base + "\nRESTARTING IN 3 SECONDS TO APPLY"
+        return base
+    }
+    function settingChanged(key, value) {
+        if (key.indexOf("hdmi_resolutions.") !== 0) return
+        var idx = -1
+        for (var i = 0; i < settingsItems.length; i++)
+            if (settingsItems[i].key === key) { idx = i; break }
+        if (idx >= 0) {
+            var updated = settingsItems.slice()
+            updated[idx] = Object.assign({}, settingsItems[idx], { description: hdmiDescription(value) })
+            var keep = settingsList.currentIndex
+            settingsItems = updated
+            settingsList.currentIndex = keep
+        }
+        if (settingsRoot.autostartSession && value !== root.hdmiStartMode)
+            hdmiRestartTimer.restart()
+        else
+            hdmiRestartTimer.stop()
+    }
+    Timer {
+        id: hdmiRestartTimer
+        interval: 3000
+        onTriggered: Qt.exit(11)
+    }
+
     // Quit overlay choices. Under the autostart service (headless RPi) the quit menu has an
     // "Reboot" option and an "Exit to Terminal" option that drops to a tty1 login without
     // powering off; those options are not needed on macOS/Desktop or when run by hand, so
@@ -197,6 +234,23 @@ FocusScope {
             description: "Front-panel screen brightness\nSelect, then turn the knob (or use arrows) to adjust",
             moduleId: ""
         })
+
+        // HDMI RESOLUTION (240-MWii): the screen mode on HDMI, applied when
+        // 240-MP starts (src/main.cpp), remembered per screen; videos play in
+        // the same mode. Only shown on HDMI (the screen it applies to).
+        if (root.hdmiStartMode !== "" && root.hdmiScreen.key) {
+            var hdmiSaved = appSettings["hdmi_resolutions"] || {}
+            var hdmiRes = hdmiSaved[root.hdmiScreen.key] || root.hdmiStartMode
+            items.push({
+                type: "list_single",
+                key: "hdmi_resolutions." + root.hdmiScreen.key,
+                label: "HDMI Resolution",
+                options: ["720P", "1080P", "AUTO"],
+                value: hdmiRes,
+                description: settingsRoot.hdmiDescription(hdmiRes),
+                moduleId: ""
+            })
+        }
 
         // MODULES section — only show modules with has_settings
         var hasModuleSettings = false
@@ -372,6 +426,7 @@ FocusScope {
                 settingsItems = updated
                 currentIndex = savedIndex
                 appCore.save_setting(row.moduleId, row.key, savedVal)
+                settingsRoot.settingChanged(row.key, savedVal)
             }
         }
 
@@ -391,6 +446,7 @@ FocusScope {
                 settingsItems = updated
                 currentIndex = savedIndex
                 appCore.save_setting(row.moduleId, row.key, savedVal)
+                settingsRoot.settingChanged(row.key, savedVal)
             }
         }
 
@@ -420,6 +476,7 @@ FocusScope {
                 settingsItems = updated
                 currentIndex = savedIndex
                 appCore.save_setting(row.moduleId, row.key, savedVal)
+                settingsRoot.settingChanged(row.key, savedVal)
                 return
             }
             if (row && row.type === "submenu") {

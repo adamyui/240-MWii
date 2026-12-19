@@ -785,6 +785,12 @@ void MpvController::appendVideoArgs(QStringList &args) const {
             // in cmdline.txt/config.txt at the OS level vs hardcoding something here.
             args << "--vo=drm" << "--hwdec=auto-safe";
         }
+        // 240-MWii: Settings > HDMI Resolution — play in the app's own screen
+        // mode (set by main.cpp only when the screen offers it), so the screen
+        // doesn't change mode (a second or two of black) for every video.
+        const QByteArray drmMode = qgetenv("MP240_DRM_MODE");
+        if (!drmMode.isEmpty())
+            args << QStringLiteral("--drm-mode=%1").arg(QString::fromLatin1(drmMode));
     } else {
 #if defined(Q_OS_MACOS)
         // Apple Silicon: enable VideoToolbox HW decode (mpv's default is none).

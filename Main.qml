@@ -141,6 +141,10 @@ Window {
     // 240-MWii: Wi-Fi status (WifiManager), mirrored here so views bind to
     // root.* (teardown-safe) rather than the context property.
     readonly property bool wifiAvailable:  wifiManager.available
+    // Settings > HDMI Resolution: the HDMI screen found at start-up
+    // ({ key, name, value }; empty when not on HDMI), and its setting then.
+    readonly property var hdmiScreen: (typeof hdmiScreenAtStart === "object" && hdmiScreenAtStart) ? hdmiScreenAtStart : ({})
+    readonly property string hdmiStartMode: hdmiScreen.value || ""
     readonly property bool wifiRadioOn:    wifiManager.radioOn
     readonly property bool wifiConnected:  wifiManager.connected
     readonly property bool wifiConnecting: wifiManager.connecting || wifiManager.busy
