@@ -76,11 +76,13 @@ STATUS_FONT = font(12)     # "PLAY" / "PAUSE" / "BRIGHTNESS"
 COUNTER_FONT = font(16)    # "1:02:05"
 BANNER_FONT = font(34)     # "HDMI" / "CRT"
 
-# Screen layout (128x64, as seen in the enclosure after the 180-degree flip):
-# rows 0-47 are the blue area, rows 48-63 the yellow strip.
+# Screen layout (128x64, right side up in the enclosure, no rotation):
+# rows 0-15 are the yellow strip, rows 16-63 the blue area.
 WIDTH, HEIGHT = 128, 64
-BLUE_BOTTOM = 47
-YELLOW_TOP = 48
+ROTATE = 0                 # luma rotation; 2 = mounted upside down
+YELLOW_BOTTOM = 15
+BLUE_TOP = 16
+YELLOW = (0, YELLOW_BOTTOM)
 
 
 # --------------------------------------------------------------------------
@@ -379,20 +381,21 @@ def centered_text(d, text, fnt, cx, top=None, box=None):
 
 
 def draw_playing(d, status, angle):
-    # Blue area: tape on the left, big play/pause icon on the right
-    draw_vhs(d, 0, 2, status["percent"], angle)
-    cx = 106
-    if status["paused"]:
-        d.rectangle((cx - 9, 6, cx - 4, 27), fill="white")
-        d.rectangle((cx + 4, 6, cx + 9, 27), fill="white")
-        centered_text(d, "PAUSE", STATUS_FONT, cx, top=33)
-    else:
-        d.polygon([(cx - 8, 6), (cx - 8, 27), (cx + 11, 16)], fill="white")
-        centered_text(d, "PLAY", STATUS_FONT, cx, top=33)
     # Yellow strip: VCR counter
     t = int(status["time"])
     counter = f"{t // 3600}:{t % 3600 // 60:02d}:{t % 60:02d}"
-    centered_text(d, counter, COUNTER_FONT, WIDTH // 2, box=(YELLOW_TOP, HEIGHT - 1))
+    centered_text(d, counter, COUNTER_FONT, WIDTH // 2, box=YELLOW)
+    # Blue area: tape on the left, big play/pause icon on the right
+    y = BLUE_TOP
+    draw_vhs(d, 0, y + 2, status["percent"], angle)
+    cx = 106
+    if status["paused"]:
+        d.rectangle((cx - 9, y + 6, cx - 4, y + 27), fill="white")
+        d.rectangle((cx + 4, y + 6, cx + 9, y + 27), fill="white")
+        centered_text(d, "PAUSE", STATUS_FONT, cx, top=y + 33)
+    else:
+        d.polygon([(cx - 8, y + 6), (cx - 8, y + 27), (cx + 11, y + 16)], fill="white")
+        centered_text(d, "PLAY", STATUS_FONT, cx, top=y + 33)
 
 
 def draw_analog(d, cx, cy, r, now):
@@ -414,30 +417,31 @@ def draw_analog(d, cx, cy, r, now):
 
 
 def draw_clock(d, now):
-    # Blue area: analog clock icon + 12-hour time.  Yellow strip: date.
-    draw_analog(d, 22, 23, 20, now)
+    # Yellow strip: date.  Blue area below: analog clock icon + 12-hour time.
+    centered_text(d, now.strftime("%a %b %d").upper(), DATE_FONT, WIDTH // 2, box=YELLOW)
+    y = BLUE_TOP
+    draw_analog(d, 22, y + 24, 20, now)
     hour12 = now.hour % 12 or 12
-    centered_text(d, f"{hour12}:{now.minute:02d}", TIME_FONT, 87, top=6)
-    centered_text(d, "AM" if now.hour < 12 else "PM", AMPM_FONT, 87, top=32)
-    centered_text(d, now.strftime("%a %b %d").upper(), DATE_FONT, WIDTH // 2, box=(YELLOW_TOP, HEIGHT - 1))
+    centered_text(d, f"{hour12}:{now.minute:02d}", TIME_FONT, 87, top=y + 7)
+    centered_text(d, "AM" if now.hour < 12 else "PM", AMPM_FONT, 87, top=y + 33)
 
 
 def draw_banner(d, text, switching):
     """The video output, big: after boot, or while switching (then rebooting)."""
     if switching:
-        centered_text(d, "SWITCHING TO", STATUS_FONT, WIDTH // 2, top=1)
-        centered_text(d, text, BANNER_FONT, WIDTH // 2, box=(14, BLUE_BOTTOM))
-        centered_text(d, "REBOOTING", DATE_FONT, WIDTH // 2, box=(YELLOW_TOP, HEIGHT - 1))
+        centered_text(d, "SWITCHING TO", DATE_FONT, WIDTH // 2, box=YELLOW)
+        centered_text(d, text, BANNER_FONT, WIDTH // 2, box=(BLUE_TOP, HEIGHT - 14))
+        centered_text(d, "REBOOTING", STATUS_FONT, WIDTH // 2, box=(HEIGHT - 13, HEIGHT - 1))
     else:
-        centered_text(d, text, BANNER_FONT, WIDTH // 2, box=(0, BLUE_BOTTOM))
-        centered_text(d, "VIDEO OUTPUT", DATE_FONT, WIDTH // 2, box=(YELLOW_TOP, HEIGHT - 1))
+        centered_text(d, "VIDEO OUTPUT", DATE_FONT, WIDTH // 2, box=YELLOW)
+        centered_text(d, text, BANNER_FONT, WIDTH // 2, box=(BLUE_TOP, HEIGHT - 1))
 
 
 def draw_brightness(d, level):
     """Brightness bar over the blue area while the knob is being turned."""
-    d.rectangle((0, 0, WIDTH - 1, BLUE_BOTTOM), fill="black")
-    centered_text(d, "BRIGHTNESS", STATUS_FONT, WIDTH // 2, top=4)
-    x0, x1, y0, y1 = 4, WIDTH - 5, 22, 40
+    d.rectangle((0, BLUE_TOP, WIDTH - 1, HEIGHT - 1), fill="black")
+    centered_text(d, "BRIGHTNESS", STATUS_FONT, WIDTH // 2, top=BLUE_TOP + 4)
+    x0, x1, y0, y1 = 4, WIDTH - 5, BLUE_TOP + 22, BLUE_TOP + 40
     d.rectangle((x0, y0, x1, y1), outline="white")
     inner = x1 - x0 - 3                                   # usable width inside the frame
     for i in range(level):                                # one block per step
@@ -455,7 +459,7 @@ def main():
     from luma.oled.device import ssd1306
 
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))   # clean exit clears screen
-    device = ssd1306(i2c(port=1, address=0x3C), width=WIDTH, height=HEIGHT, rotate=2)
+    device = ssd1306(i2c(port=1, address=0x3C), width=WIDTH, height=HEIGHT, rotate=ROTATE)
 
     bright = Brightness()
     banner = Banner(bright.wake)
