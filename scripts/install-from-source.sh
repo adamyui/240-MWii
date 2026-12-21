@@ -28,7 +28,8 @@ sudo apt-get install -y \
     libdrm-dev libxkbcommon-dev libssl-dev \
     libsdl2-dev \
     ffmpeg \
-    mpv
+    mpv \
+    bluez
 
 # One compile job per ~1.5 GB of RAM (Qt/C++ files can each need close to
 # 1 GB), capped at the CPU count. A 1 GB Pi builds one file at a time instead
@@ -133,6 +134,25 @@ polkit.addRule(function(action, subject) {
         sudo mkdir -p /etc/polkit-1/rules.d
         printf '%s\n' "$NM_WANT" | sudo tee "$NM_RULE" > /dev/null
         echo "Wi-Fi settings: allowed $NM_USER to manage networks ($NM_RULE)."
+    fi
+fi
+
+# Settings > Bluetooth drives BlueZ (bluetoothctl) from the 240mp service:
+# BlueZ only takes orders from the "bluetooth" group, so add this user to it
+# (the service picks it up when it restarts below). Also make sure the
+# Bluetooth service runs and the radio isn't switched off (rfkill), which
+# Raspberry Pi OS can leave it as.
+if command -v bluetoothctl >/dev/null 2>&1; then
+    BT_USER="${SUDO_USER:-$USER}"
+    if getent group bluetooth >/dev/null && ! id -nG "$BT_USER" | grep -qw bluetooth; then
+        sudo usermod -aG bluetooth "$BT_USER"
+        echo "Bluetooth settings: added $BT_USER to the bluetooth group."
+    fi
+    if ! systemctl is-enabled --quiet bluetooth.service 2>/dev/null; then
+        sudo systemctl enable --now bluetooth.service 2>/dev/null || true
+    fi
+    if command -v rfkill >/dev/null 2>&1; then
+        sudo rfkill unblock bluetooth 2>/dev/null || true
     fi
 fi
 

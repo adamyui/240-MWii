@@ -73,6 +73,7 @@ add_executable(240mp
     src/input/IdleTracker.cpp
     src/update/UpdateManager.cpp
     src/network/WifiManager.cpp
+    src/network/BluetoothManager.cpp
     $<$<BOOL:${APPLE}>:src/util/MacosUtils.mm>
 )
 

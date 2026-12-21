@@ -81,6 +81,22 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   `install-from-source.sh` adds a polkit rule
   (`/etc/polkit-1/rules.d/50-240mp-networkmanager.rules`) so the app's
   service is allowed to change networks.
+- **Bluetooth:** **Settings → Bluetooth** (under Wi-Fi; its row shows OFF,
+  ON, or what's connected) turns Bluetooth on and off and lists devices:
+  connected and paired ones first, then new ones a scan finds. Opening the
+  screen scans for 30 seconds (**Scan For Devices** scans again). Put a
+  device in pairing mode and select it: it's paired, trusted (so it
+  reconnects by itself next time it's switched on) and connected. A paired
+  device offers Connect / Disconnect / Forget. Pairing is "just works"
+  (no codes), which suits controllers, headphones, speakers and remotes; a
+  keyboard that asks for a code to be typed can't pair from here. It uses
+  BlueZ (`bluetoothctl`); `install-from-source.sh` installs `bluez`, adds
+  the app's user to the `bluetooth` group, and makes sure Bluetooth is
+  running and not switched off (rfkill). The row is hidden when the Pi has
+  no Bluetooth adapter (e.g. `dtoverlay=disable-bt` in config.txt).
+  Headphones and speakers can pair, but sound only goes to them if the
+  Pi's audio runs through PipeWire or PulseAudio; mpv on plain ALSA keeps
+  playing through HDMI / the headphone jack.
 - **Neon Blue theme:** black background with light-blue neon text, icons and
   borders.
 - **Neon Pink theme:** neon light-pink text with light-blue highlights and

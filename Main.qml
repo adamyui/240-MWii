@@ -150,6 +150,12 @@ Window {
     readonly property bool wifiConnecting: wifiManager.connecting || wifiManager.busy
     readonly property string wifiSsid:     wifiManager.ssid
     readonly property int wifiSignal:      wifiManager.signal
+    // Bluetooth status (BluetoothManager), mirrored the same way.
+    readonly property bool btAvailable:  bluetoothManager.available
+    readonly property bool btPowered:    bluetoothManager.powered
+    readonly property bool btScanning:   bluetoothManager.scanning
+    readonly property bool btBusy:       bluetoothManager.busy
+    readonly property var btConnectedNames: bluetoothManager.connectedNames
 
     readonly property real sw: width
     readonly property real sh: height

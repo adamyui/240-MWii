@@ -299,6 +299,16 @@ FocusScope {
                 moduleId: ""
             })
         }
+        if (bluetoothManager.available) {
+            items.push({
+                type: "submenu",
+                key: "bluetooth",
+                label: "Bluetooth",
+                value: "",
+                description: "Pair controllers, headphones and other devices, or manage paired ones",
+                moduleId: ""
+            })
+        }
         items.push({
             type: "submenu",
             key: "software_update",
@@ -495,6 +505,8 @@ FocusScope {
             if (row && row.type === "submenu") {
                 if (row.key === "wifi")
                     settingsRoot.navigateTo("views/WifiSettings.qml", {}, { currentIndex: settingsList.currentIndex })
+                else if (row.key === "bluetooth")
+                    settingsRoot.navigateTo("views/BluetoothSettings.qml", {}, { currentIndex: settingsList.currentIndex })
                 else if (row.key === "software_update")
                     settingsRoot.navigateTo("views/Update.qml", {}, { currentIndex: settingsList.currentIndex })
                 else if (row.key === "remap_controls")
@@ -641,6 +653,23 @@ FocusScope {
                         text: !root.wifiRadioOn ? "OFF"
                               : root.wifiConnected ? root.wifiSsid
                               : root.wifiConnecting ? "CONNECTING" : "NOT CONNECTED"
+                        width: Math.min(implicitWidth, root.sw * 0.3)
+                        elide: Text.ElideRight
+                        color: settingsList.currentIndex === index ? root.surfaceColor : root.primaryColor
+                        font.family: root.globalFont
+                        font.capitalization: Font.AllUppercase
+                        anchors.verticalCenter: parent.verticalCenter
+                        topPadding: root.sh * 0.0041667 //2
+                        bottomPadding: root.sh * 0.00625 //3
+                        font.pixelSize: root.sh * 0.0375
+                    }
+                    // Bluetooth row: off, or what's connected.
+                    Text {
+                        visible: modelData.key === "bluetooth"
+                        text: !root.btPowered ? "OFF"
+                              : root.btConnectedNames.length === 1 ? root.btConnectedNames[0]
+                              : root.btConnectedNames.length > 1 ? root.btConnectedNames.length + " CONNECTED"
+                              : "ON"
                         width: Math.min(implicitWidth, root.sw * 0.3)
                         elide: Text.ElideRight
                         color: settingsList.currentIndex === index ? root.surfaceColor : root.primaryColor
