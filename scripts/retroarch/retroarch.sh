@@ -31,7 +31,7 @@ audio_device() {
 output_config() {
     local cfg="$HOME/.config/retroarch/240mp-output.cfg" out=crt w=0 h=0 int=false s
     if grep -q 'video=Composite-1:d' /proc/cmdline; then out=hdmi
-    elif grep -q 'video=HDMI-A-1:d' /proc/cmdline; then out=crt
+    elif grep -qE 'video=HDMI-A-[0-9]+:d' /proc/cmdline; then out=crt
     else
         for s in /sys/class/drm/card*-HDMI-A-*/status; do
             [ "$(cat "$s" 2>/dev/null)" = connected ] && out=hdmi
@@ -39,7 +39,11 @@ output_config() {
     fi
     if [ "$out" = hdmi ]; then
         int=true
-        if grep -qs '^640x480$' /sys/class/drm/card*-HDMI-A-1/modes; then w=640; h=480; fi
+        # the modes of whichever HDMI port has the screen
+        for s in /sys/class/drm/card*-HDMI-A-*/status; do
+            [ "$(cat "$s" 2>/dev/null)" = connected ] || continue
+            if grep -qs '^640x480$' "$(dirname "$s")/modes"; then w=640; h=480; fi
+        done
     fi
     mkdir -p "$(dirname "$cfg")"
     printf 'video_fullscreen_x = "%s"\nvideo_fullscreen_y = "%s"\nvideo_scale_integer = "%s"\n' \

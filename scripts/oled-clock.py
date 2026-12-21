@@ -206,7 +206,7 @@ def booted_output():
         cmdline = ""
     if re.search(r"video=Composite-1:[0-9]", cmdline):
         return "CRT"
-    if re.search(r"video=HDMI-A-1:[0-9n]", cmdline):
+    if re.search(r"video=HDMI-A-[0-9]+:[0-9n]", cmdline):
         return "HDMI"
     for path in glob.glob("/sys/class/drm/card*-HDMI-A-*/status"):
         try:

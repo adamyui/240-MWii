@@ -115,6 +115,9 @@ static QVariantMap hdmiScreenId(const QByteArray &edid) {
 // preferred mode is widescreen (a projector or HD TV), else AUTO (a 4:3
 // monitor, such as a CRT through a VGA adapter). A mode the screen doesn't
 // list is left alone (its own preferred mode, as AUTO).
+// The screen may be on either micro-HDMI port: the one it's on (the one with
+// an EDID if both say connected) is the one EGLFS draws on (the other HDMI
+// port is turned off) and, through MP240_DRM_CONNECTOR, the one mpv plays on.
 // Returns { key, name, value } for Settings (value: the setting in effect, so
 // it can tell whether a restart is due); empty when not on HDMI under EGLFS.
 static QVariantMap applyHdmiResolution() {
@@ -128,10 +131,15 @@ static QVariantMap applyHdmiResolution() {
         return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
     };
     QString hdmi;
+    bool hdmiHasEdid = false;
+    QStringList hdmiPorts;                                 // every HDMI connector, e.g. card1-HDMI-A-2
     for (const QString &c : drm.entryList({QStringLiteral("card*-*")}, QDir::Dirs | QDir::System)) {
+        if (c.contains(QLatin1String("HDMI"))) hdmiPorts << c;
         if (readSys(c + QStringLiteral("/status")).trimmed() != "connected") continue;
         if (c.contains(QLatin1String("Composite"))) return {};
-        if (c.contains(QLatin1String("HDMI")) && hdmi.isEmpty()) hdmi = c;
+        if (!c.contains(QLatin1String("HDMI"))) continue;
+        const bool edid = readSys(c + QStringLiteral("/edid")).size() >= 128;
+        if (hdmi.isEmpty() || (edid && !hdmiHasEdid)) { hdmi = c; hdmiHasEdid = edid; }
     }
     if (hdmi.isEmpty()) return {};
 
@@ -164,14 +172,13 @@ static QVariantMap applyHdmiResolution() {
     qInfo("[main] HDMI screen %s (%s): %s", qPrintable(screen["name"].toString()),
           qPrintable(screen["key"].toString()), qPrintable(choice));
 
-    const QString want = choice == QLatin1String("1080P") ? QStringLiteral("1920x1080")
-                       : choice == QLatin1String("720P")  ? QStringLiteral("1280x720")
-                                                          : QString();
-    if (want.isEmpty()) return screen;
-    if (!modes.contains(want)) {
+    QString want = choice == QLatin1String("1080P") ? QStringLiteral("1920x1080")
+                 : choice == QLatin1String("720P")  ? QStringLiteral("1280x720")
+                                                    : QString();
+    if (!want.isEmpty() && !modes.contains(want)) {
         qWarning("[main] HDMI Resolution %s: the screen doesn't offer %s; using its own mode",
                  qPrintable(choice), qPrintable(want));
-        return screen;
+        want.clear();
     }
 
     // Qt names HDMI-A-1 "HDMI1". Keep the launcher's KMS config (its device).
@@ -181,10 +188,18 @@ static QVariantMap applyHdmiResolution() {
         QFile f(oldConf);
         if (f.open(QIODevice::ReadOnly)) kms = QJsonDocument::fromJson(f.readAll()).object();
     }
-    const QString connector = hdmi.section(QLatin1Char('-'), 1);          // HDMI-A-1
-    const QString qtName = QStringLiteral("HDMI") + connector.section(QLatin1Char('-'), -1);
-    kms.insert(QStringLiteral("outputs"), QJsonArray{ QJsonObject{
-        { QStringLiteral("name"), qtName }, { QStringLiteral("mode"), want } } });
+    auto qtNameOf = [](const QString &sysName) {          // card1-HDMI-A-2 -> HDMI2
+        return QStringLiteral("HDMI") + sysName.section(QLatin1Char('-'), -1);
+    };
+    const QString connector = hdmi.section(QLatin1Char('-'), 1);          // HDMI-A-2
+    const QString qtName = qtNameOf(hdmi);
+    QJsonArray outputs{ QJsonObject{ { QStringLiteral("name"), qtName },
+                                     { QStringLiteral("mode"), want.isEmpty() ? QStringLiteral("preferred") : want } } };
+    for (const QString &p : hdmiPorts)
+        if (p != hdmi && qtNameOf(p) != qtName)
+            outputs.append(QJsonObject{ { QStringLiteral("name"), qtNameOf(p) },
+                                        { QStringLiteral("mode"), QStringLiteral("off") } });
+    kms.insert(QStringLiteral("outputs"), outputs);
     QString runDir = qEnvironmentVariable("XDG_RUNTIME_DIR");
     if (runDir.isEmpty()) runDir = QStringLiteral("/tmp");
     const QString conf = runDir + QStringLiteral("/240mp-kms-hdmi.json");
@@ -194,8 +209,10 @@ static QVariantMap applyHdmiResolution() {
         out.close();
         qputenv("QT_QPA_EGLFS_KMS_CONFIG", conf.toLocal8Bit());
     }
-    qputenv("MP240_DRM_MODE", want.toLatin1());
-    qInfo("[main] HDMI Resolution %s: %s on %s", qPrintable(choice), qPrintable(want), qPrintable(qtName));
+    qputenv("MP240_DRM_CONNECTOR", connector.toLatin1());
+    if (!want.isEmpty()) qputenv("MP240_DRM_MODE", want.toLatin1());
+    qInfo("[main] HDMI Resolution %s: %s on %s", qPrintable(choice),
+          want.isEmpty() ? "screen's own mode" : qPrintable(want), qPrintable(connector));
     return screen;
 #else
     return {};

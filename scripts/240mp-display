@@ -17,12 +17,13 @@
 # composite enabled in the driver while HDMI was the output, so the two are
 # never mixed):
 #   hdmi  config.txt: vc4-kms-v3d (no composite), hdmi_force_hotplug=1
-#         cmdline.txt: video=HDMI-A-1:<MODE>
+#         cmdline.txt: video=HDMI-A-1:<MODE> video=HDMI-A-2:<MODE>, so the
+#         screen works on either micro-HDMI port
 #   crt   config.txt: vc4-kms-v3d with composite=1, enable_tvout=1 (the Pi 4
 #         needs it for composite)
 #         cmdline.txt: video=Composite-1:720x480@60ie (e: always on, since
-#         composite can't detect a TV) and video=HDMI-A-1:d (HDMI off, so
-#         240-MP and mpv draw on the CRT)
+#         composite can't detect a TV) and video=HDMI-A-1:d video=HDMI-A-2:d
+#         (both HDMI ports off, so 240-MP and mpv draw on the CRT)
 # config.txt keeps the setting in a marked block at the end; other active
 # vc4-(f)kms-v3d, enable_tvout= and hdmi_* hotplug/EDID lines are commented
 # out ("#240mp-display# "). Every switch first copies both files to
@@ -63,6 +64,14 @@ hdmi_mode() {
 }
 
 # ── Kernel command line ──────────────────────────────────────────────────────
+HDMI_PORTS="HDMI-A-1 HDMI-A-2"    # the Pi 4's two micro-HDMI ports
+
+hdmi_tokens() {   # hdmi_tokens SETTING -> video=HDMI-A-1:SETTING video=HDMI-A-2:SETTING
+    local p out=""
+    for p in $HDMI_PORTS; do out="$out video=$p:$1"; done
+    echo "${out# }"
+}
+
 composite_token() {
     if grep -qE '^[[:space:]]*sdtv_mode=(2|3)([^0-9]|$)' "$CONFIG"; then
         echo "video=Composite-1:720x576@50ie,tv_mode=PAL"
@@ -86,10 +95,10 @@ new_cmdline() {   # new_cmdline crt|hdmi
         *) echo "cmdline.txt looks wrong (no root=); not changing anything." >&2; exit 1 ;;
     esac
     if [ "$1" = crt ]; then
-        echo "$base $(composite_token) video=HDMI-A-1:d"
+        echo "$base $(composite_token) $(hdmi_tokens d)"
     else
         m=$(hdmi_mode)
-        if [ "$m" = native ]; then echo "$base"; else echo "$base video=HDMI-A-1:$m"; fi
+        if [ "$m" = native ]; then echo "$base"; else echo "$base $(hdmi_tokens "$m")"; fi
     fi
 }
 
@@ -138,7 +147,7 @@ current_mode() {
 # The output the Pi booted on: from the kernel's own command line.
 live_output() {
     if grep -q 'video=Composite-1:[0-9]' "$PROC_CMDLINE"; then echo crt
-    elif grep -q 'video=HDMI-A-1:[0-9n]' "$PROC_CMDLINE" || [ -n "$(hdmi_connected)" ]; then echo hdmi
+    elif grep -qE 'video=HDMI-A-[0-9]+:[0-9n]' "$PROC_CMDLINE" || [ -n "$(hdmi_connected)" ]; then echo hdmi
     else echo crt; fi
 }
 
@@ -203,7 +212,7 @@ case "$MODE" in
         fi
         set_mode hdmi
         echo "Display set to hdmi ($(hdmi_mode))."
-        echo "Use HDMI0, the micro-HDMI port next to the USB-C power socket."
+        echo "Either micro-HDMI port works."
         maybe_reboot hdmi
         ;;
     auto|remember|forget|list)

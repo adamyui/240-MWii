@@ -727,9 +727,9 @@ The Pi runs full KMS (`vc4-kms-v3d`) and picks its output at boot. Over SSH:
 **Pixel shape on HDMI.** A `monitorpixelaspect` line in your mpv config, which corrects video for the CRT, only applies on composite. When the Pi is on HDMI, 240-MP tells mpv the pixels are square, so the same config works on both.
 
 **How it works.** Each mode writes one complete setup, never a mix. (The Pi wouldn't boot with composite enabled in the driver while HDMI was the output.)
-- **hdmi:** config.txt loads `vc4-kms-v3d` without composite and sets `hdmi_force_hotplug=1`. cmdline.txt adds `video=HDMI-A-1:640x480@60`.
-- **crt:** config.txt loads `vc4-kms-v3d` with `composite=1` and sets `enable_tvout=1` (the Pi 4 needs it for composite). cmdline.txt adds `video=Composite-1:720x480@60ie` (always on, since composite can't detect a TV) and `video=HDMI-A-1:d` (HDMI off, so the picture goes to the CRT). With `sdtv_mode=2`, composite is PAL 576i.
-- Plug HDMI screens into **HDMI0**, the micro-HDMI port next to the USB-C power socket.
+- **hdmi:** config.txt loads `vc4-kms-v3d` without composite and sets `hdmi_force_hotplug=1`. cmdline.txt adds `video=HDMI-A-1:640x480@60 video=HDMI-A-2:640x480@60`, one for each micro-HDMI port.
+- **crt:** config.txt loads `vc4-kms-v3d` with `composite=1` and sets `enable_tvout=1` (the Pi 4 needs it for composite). cmdline.txt adds `video=Composite-1:720x480@60ie` (always on, since composite can't detect a TV) and `video=HDMI-A-1:d video=HDMI-A-2:d` (both HDMI ports off, so the picture goes to the CRT). With `sdtv_mode=2`, composite is PAL 576i.
+- Either micro-HDMI port works. 240-MP, its videos and RetroArch use whichever port the screen is plugged into; if both have a screen, 240-MP uses the one that reports itself (its EDID) and turns the other off. After moving the screen to the other port, run `240mp-display hdmi` once so the boot line covers both ports.
 - config.txt keeps the setting in a marked block at the end. Older `vc4-(f)kms-v3d`, `enable_tvout` and `hdmi_*` hotplug/EDID lines are commented out.
 - Add `--no-reboot` to switch on the next boot instead.
 - Auto mode (picking HDMI for remembered screens) isn't available with full KMS.

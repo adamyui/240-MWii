@@ -791,6 +791,11 @@ void MpvController::appendVideoArgs(QStringList &args) const {
         const QByteArray drmMode = qgetenv("MP240_DRM_MODE");
         if (!drmMode.isEmpty())
             args << QStringLiteral("--drm-mode=%1").arg(QString::fromLatin1(drmMode));
+        // 240-MWii: the HDMI port the screen is on (either micro-HDMI port;
+        // set by main.cpp), so mpv plays on the same screen as the menus.
+        const QByteArray drmConnector = qgetenv("MP240_DRM_CONNECTOR");
+        if (!drmConnector.isEmpty())
+            args << QStringLiteral("--drm-connector=%1").arg(QString::fromLatin1(drmConnector));
     } else {
 #if defined(Q_OS_MACOS)
         // Apple Silicon: enable VideoToolbox HW decode (mpv's default is none).
