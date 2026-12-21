@@ -563,7 +563,9 @@ void MpvController::scriptMessage(const QStringList &args) {
 
 void MpvController::showOsdSkipPrompt() {
     sendCommand({"script-message", "skip-overlay-state", "1"});
-    sendCommand({"keypress", "DOWN"});
+    // Opens the controls by message, not a DOWN key press: on a show, Down
+    // opens the episode list instead (scripts/mpv-osc.lua).
+    sendCommand({"script-message", "240mp-osd-menu-show"});
 }
 
 void MpvController::clearOsdPrompt() {
@@ -614,6 +616,8 @@ void MpvController::onIpcReadyRead() {
                         emit audioCycleRequested();
                     else if (msg == "cycle-quality")
                         emit qualityCycleRequested();
+                    else if (msg == "play-episode" && args.size() > 1)
+                        emit episodeJumpRequested(args[1].toString());
                     else if (msg == "sleep-cycle")
                         cycleSleepTimer();
                     else if (msg == "tvguide-info-closed")

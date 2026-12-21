@@ -106,6 +106,12 @@ public:
     // Emits nextEpisodeReady (the same signal autoplay and shuffle cards use), so
     // the Player advances a queue with the machinery it already has.
     Q_INVOKABLE void load_queue_item(const QString &ratingKey);
+    // 240-MWii: the player's episode list (Down while playing). Looks up the
+    // show the episode belongs to and emits episodeListReady(ratingKey, info),
+    // info = { current, show, items: [{ id, s, e, t, w }] } with every episode
+    // of the show in season order (specials last). Nothing is emitted for a
+    // movie or on failure: the list is an extra, so errors stay quiet.
+    Q_INVOKABLE void load_episode_list(const QString &ratingKey);
     // 240-MWii: the player's QUALITY button (see PlexBackend.cpp).
     Q_INVOKABLE void set_session_quality(const QString &quality);
     Q_INVOKABLE QString next_session_quality();   // steps it, returns the new one
@@ -170,6 +176,7 @@ signals:
     void extrasLoaded(const QVariant &items);
     void inProgressEpisodeLoaded(const QVariant &item);
     void nextEpisodeReady(const QVariant &detail);
+    void episodeListReady(const QString &ratingKey, const QVariantMap &info);
     void queueReady(const QStringList &ratingKeys);
     void cardItemReady(const QVariant &detail);
     void cardQueueReady(const QVariant &items);

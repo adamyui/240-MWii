@@ -1378,6 +1378,69 @@ void JellyfinBackend::load_next_episode(const QString &currentItemId) {
     });
 }
 
+void JellyfinBackend::load_episode_list(const QString &itemId) {
+    if (!has_auth() || itemId.isEmpty()) return;
+    // Step 1: which series is this episode from?
+    QUrl detailUrl(m_serverUrl + "/Users/" + m_userId + "/Items/" + itemId);
+    auto *detailReply = jellyfinGet(detailUrl);
+    connect(detailReply, &QNetworkReply::finished, this, [this, detailReply, itemId]() {
+        detailReply->deleteLater();
+        if (detailReply->error() != QNetworkReply::NoError) return;
+        const QJsonObject item = QJsonDocument::fromJson(detailReply->readAll()).object();
+        const QString seriesId = item["SeriesId"].toString();
+        if (seriesId.isEmpty() || item["Type"].toString() != QLatin1String("Episode")) return;
+        const QString showTitle = item["SeriesName"].toString();
+
+        // Step 2: every episode of the series (names and watched state only).
+        QUrl epUrl(m_serverUrl + "/Shows/" + seriesId + "/Episodes");
+        QUrlQuery epQ;
+        epQ.addQueryItem("userId", m_userId);
+        epQ.addQueryItem("enableUserData", "true");
+        epQ.addQueryItem("enableImages", "false");
+        epQ.addQueryItem("limit", "2000");
+        epQ.addQueryItem("sortBy", "AiredEpisodeOrder");
+        epUrl.setQuery(epQ);
+        auto *epReply = jellyfinGet(epUrl);
+        connect(epReply, &QNetworkReply::finished, this, [this, epReply, itemId, showTitle]() {
+            epReply->deleteLater();
+            if (epReply->error() != QNetworkReply::NoError) return;
+            const QJsonArray eps = QJsonDocument::fromJson(epReply->readAll())
+                                   .object()["Items"].toArray();
+            QVariantList items;
+            for (const auto &ev : eps) {
+                const QJsonObject e = ev.toObject();
+                QVariantMap it;
+                it["id"] = e["Id"].toString();
+                it["s"]  = e["ParentIndexNumber"].toInt();
+                it["e"]  = e["IndexNumber"].toInt();
+                it["t"]  = e["Name"].toString();
+                it["w"]  = e["UserData"].toObject()["Played"].toBool();
+                items.append(it);
+            }
+            if (items.isEmpty()) return;
+            QVariantMap info;
+            info["current"] = itemId;
+            info["show"]    = showTitle;
+            info["items"]   = items;
+            emit episodeListReady(itemId, info);
+        });
+    });
+}
+
+void JellyfinBackend::load_episode(const QString &itemId) {
+    if (!has_auth() || itemId.isEmpty()) { emit nextEpisodeReady(QVariantMap{}); return; }
+    QUrl url(m_serverUrl + "/Users/" + m_userId + "/Items/" + itemId);
+    QUrlQuery q;
+    q.addQueryItem("fields", "MediaSources,MediaStreams,Overview,Genres,UserData");
+    url.setQuery(q);
+    auto *reply = jellyfinGet(url);
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError) { emit nextEpisodeReady(QVariantMap{}); return; }
+        emit nextEpisodeReady(formatItem(QJsonDocument::fromJson(reply->readAll()).object()));
+    });
+}
+
 void JellyfinBackend::report_playback_start(const QString &itemId, const QString &mediaSourceId,
                                             const QString &audioStreamId, const QString &subtitleStreamId,
                                             qint64 startPositionTicks) {

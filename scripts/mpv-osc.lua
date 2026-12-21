@@ -446,16 +446,212 @@ local function toggle_menu()
     end
 end
 
+-- ── 240-MWii episode list ────────────────────────────────────────────────
+-- Down while nothing is on screen opens a list of every episode of the show,
+-- sent by the Plex / Jellyfin players as "episode-list" (JSON: current id,
+-- show name, items [{id, s, e, t, w}]). Up/Down move, Left/Right jump a
+-- season, ENTER plays the chosen episode ("play-episode" <id> back to the
+-- app, which quits mpv and plays it like autoplay would), ESC/BS close.
+-- Without a list (movies, other modules) Down opens the controls as before.
+local ep_items   = {}
+local ep_current = ""
+local ep_show    = ""
+local ep_visible = false
+local ep_sel     = 1
+local ep_top     = 1
+local ep_idle    = nil
+local ep_loading = false
+local EP_TIMEOUT = 15
+
+local function ep_index_of(id)
+    for i, it in ipairs(ep_items) do
+        if it.id == id then return i end
+    end
+    return nil
+end
+
+local function ep_label(it)
+    local num
+    if (it.s or 0) == 0 then
+        num = string.format("SP E%02d", it.e or 0)
+    else
+        num = string.format("S%d E%02d", it.s or 0, it.e or 0)
+    end
+    return num, ((it.t or ""):upper())
+end
+
+local function draw_episodes()
+    local ww, wh = mp.get_osd_size()
+    if ww == 0 or wh == 0 then return end
+    local ass = assdraw.ass_new()
+
+    local fs     = math.floor(wh * 0.0333333)
+    local lm     = math.floor(ww * 0.12)
+    local rm     = math.floor(ww * 0.88)
+    local w      = rm - lm
+    local top    = math.floor(wh * 0.10)
+    local bottom = math.floor(wh * 0.90)
+    local border = 2
+    local row_h  = math.floor(fs * 1.6)
+    local pad    = math.floor(fs * 0.6)
+
+    -- Backing panel so the list reads over any picture.
+    draw_rect(ass, lm, top, w, bottom - top, C_BLACK, "&H30&", border, C_WHITE)
+
+    -- Header: the show's name, and where in the list the selection is.
+    local head_y = top + pad + math.floor(row_h / 2)
+    local count  = string.format("%d/%d", ep_sel, #ep_items)
+    draw_text(ass, rm - pad, head_y, 6, count, fs, C_WHITE, A_OPAQUE)
+    local title = ep_show ~= "" and ep_show:upper() or "EPISODES"
+    draw_text(ass, lm + pad, head_y, 4,
+              fit_text(title, w - pad * 3 - fs * #count, fs), fs, C_WHITE, A_OPAQUE)
+
+    local list_y = top + pad + row_h + math.floor(pad / 2)
+    local rows   = math.max(1, math.floor((bottom - pad - list_y) / row_h))
+
+    -- Scroll so the selection stays in view with a row of context.
+    if ep_sel < ep_top + 1 then ep_top = ep_sel - 1 end
+    if ep_sel > ep_top + rows - 2 then ep_top = ep_sel - rows + 2 end
+    ep_top = math.max(1, math.min(ep_top, #ep_items - rows + 1))
+
+    local num_w  = math.floor(fs * 0.62 * 8)
+    local tag_w  = math.floor(fs * 0.62 * 8)
+    for r = 0, rows - 1 do
+        local i  = ep_top + r
+        local it = ep_items[i]
+        if not it then break end
+        local y   = list_y + r * row_h
+        local sel = (i == ep_sel)
+        if sel then
+            draw_rect(ass, lm + pad, y, w - pad * 2, row_h - 2, C_WHITE, A_OPAQUE, 0, C_WHITE)
+        end
+        local tc  = sel and C_BLACK or C_WHITE
+        -- Watched episodes are dimmed (except the highlighted row).
+        local ta  = (it.w and not sel) and A_DIM or A_OPAQUE
+        local cy  = y + math.floor(row_h / 2)
+        local num, name = ep_label(it)
+        draw_text(ass, lm + pad * 2, cy, 4, num, fs, tc, ta)
+        local tag = ""
+        if it.id == ep_current then
+            tag = "PLAYING"
+        elseif sel and ep_loading then
+            tag = "LOADING"
+        end
+        local name_w = w - pad * 4 - num_w - (tag ~= "" and tag_w or 0)
+        draw_text(ass, lm + pad * 2 + num_w, cy, 4, fit_text(name, name_w, fs), fs, tc, ta)
+        if tag ~= "" then
+            draw_text(ass, rm - pad * 2, cy, 6, tag, fs, tc, A_OPAQUE)
+        end
+    end
+
+    mp.set_osd_ass(ww, wh, ass.text)
+end
+
+local close_episodes
+
+local function ep_reset_idle()
+    if ep_idle then ep_idle:kill() end
+    ep_idle = mp.add_timeout(EP_TIMEOUT, function()
+        if ep_visible and not ep_loading then close_episodes() end
+    end)
+end
+
+local function ep_move(delta)
+    if #ep_items == 0 or ep_loading then return end
+    ep_sel = math.max(1, math.min(#ep_items, ep_sel + delta))
+    ep_reset_idle()
+    draw_episodes()
+end
+
+-- Left/Right: first episode of the previous / next season.
+local function ep_season(dir)
+    if #ep_items == 0 or ep_loading then return end
+    local cur = ep_items[ep_sel].s
+    local i = ep_sel
+    if dir > 0 then
+        while i < #ep_items and ep_items[i].s == cur do i = i + 1 end
+    else
+        -- Back to the start of this season, or of the one before it when
+        -- already there.
+        while i > 1 and ep_items[i - 1].s == cur do i = i - 1 end
+        if i == ep_sel and i > 1 then
+            local prev = ep_items[i - 1].s
+            i = i - 1
+            while i > 1 and ep_items[i - 1].s == prev do i = i - 1 end
+        end
+    end
+    ep_sel = i
+    ep_reset_idle()
+    draw_episodes()
+end
+
+local function ep_choose()
+    local it = ep_items[ep_sel]
+    if not it or ep_loading then return end
+    if it.id == ep_current then close_episodes() return end
+    ep_loading = true
+    if ep_idle then ep_idle:kill() end
+    draw_episodes()
+    mp.commandv("script-message", "play-episode", it.id)
+end
+
+close_episodes = function()
+    if not ep_visible then return end
+    ep_visible = false
+    ep_loading = false
+    if ep_idle then ep_idle:kill() end
+    mp.set_osd_ass(0, 0, "")
+    for _, n in ipairs({"ep-up", "ep-down", "ep-left", "ep-right", "ep-enter", "ep-esc", "ep-bs"}) do
+        mp.remove_key_binding(n)
+    end
+end
+
+local function open_episodes()
+    if menu_visible then toggle_menu() end
+    mp.commandv("script-message", "240mp-osd-volume-hide")
+    ep_visible = true
+    ep_loading = false
+    ep_sel = ep_index_of(ep_current) or 1
+    ep_top = 1
+    mp.add_forced_key_binding("UP",    "ep-up",    function() ep_move(-1) end, {repeatable = true})
+    mp.add_forced_key_binding("DOWN",  "ep-down",  function() ep_move(1)  end, {repeatable = true})
+    mp.add_forced_key_binding("LEFT",  "ep-left",  function() ep_season(-1) end)
+    mp.add_forced_key_binding("RIGHT", "ep-right", function() ep_season(1)  end)
+    mp.add_forced_key_binding("ENTER", "ep-enter", ep_choose)
+    mp.add_forced_key_binding("ESC",   "ep-esc",   close_episodes)
+    mp.add_forced_key_binding("BS",    "ep-bs",    close_episodes)
+    ep_reset_idle()
+    draw_episodes()
+end
+
+mp.register_script_message("episode-list", function(json)
+    local parsed = mp_utils.parse_json(json or "")
+    if type(parsed) ~= "table" or type(parsed.items) ~= "table" then return end
+    ep_items   = parsed.items
+    ep_current = tostring(parsed.current or "")
+    ep_show    = tostring(parsed.show or "")
+    if ep_visible then draw_episodes() end
+end)
+
+-- Down with nothing on screen: the episode list when there is one, else the
+-- controls (the old behaviour). Up always opens the controls.
+local function open_down()
+    if #ep_items > 0 then open_episodes() else toggle_menu() end
+end
+
 -- The volume bar (mpv-media-keys.lua) broadcasts this when it appears; close the
 -- menu so the two OSDs never overlap. toggle_menu() runs the full teardown.
 mp.register_script_message("240mp-osd-menu-hide", function()
     if menu_visible then toggle_menu() end
+    if ep_visible and not ep_loading then close_episodes() end
 end)
 
 -- mpv-media-keys.lua broadcasts this on seek / chapter changes so the nav menu
 -- pops up to show the new position. Open it if closed; otherwise just redraw
 -- and restart the auto-hide timer.
 mp.register_script_message("240mp-osd-menu-show", function()
+    -- A seek while the episode list is open leaves the list up.
+    if ep_visible then return end
     if menu_visible then
         reset_idle_timer()
         draw_menu()
@@ -467,7 +663,7 @@ end)
 -- Forced bindings so UP/DOWN take priority over mpv's default seek bindings
 -- on desktop (macOS/Linux with native keyboard input).
 mp.add_forced_key_binding("UP",   "open_menu_up",   toggle_menu)
-mp.add_forced_key_binding("DOWN", "open_menu_down", toggle_menu)
+mp.add_forced_key_binding("DOWN", "open_menu_down", open_down)
 
 -- ESC / BS quit when the menu is not visible. When the menu opens it adds
 -- forced bindings for these keys that take priority automatically; when it
@@ -484,5 +680,5 @@ mp.register_script_message("skip-overlay-state", function(state)
     skip_active = (state == "1")
     -- Land focus on SKIP (first button) so ENTER skips immediately —
     -- focus_btn otherwise persists from the last menu interaction.
-    if skip_active then focus_btn = 1 end
+    if skip_active then focus_btn = 1; focus_row = 1 end
 end)

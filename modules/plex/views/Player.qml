@@ -71,6 +71,32 @@ FocusScope {
     property int lastKnownPositionMs: 0
     property int lastKnownDurationMs: 0
 
+    // 240-MWii episode list (Down while playing; scripts/mpv-osc.lua). The
+    // backend's list for the show, sent to each new mpv once it is playing.
+    // An episode picked there quits mpv; onPlaybackEnded then plays it the
+    // way autoplay plays the next one.
+    property var    episodeList:        null
+    property bool   episodeListSent:    false
+    property bool   mpvLive:            false
+    property string pendingEpisodeJump: ""
+
+    function sendEpisodeList() {
+        if (!episodeList || !mpvLive) return
+        episodeListSent = true
+        mpvController.scriptMessage([ "episode-list", JSON.stringify(episodeList) ])
+    }
+
+    // Keep the list we have, pointed at the new episode, until the fresh one
+    // (new watched marks, or another show in a queue) arrives.
+    function retargetEpisodeList(id) {
+        if (episodeList) {
+            var copy = JSON.parse(JSON.stringify(episodeList))
+            copy.current = id
+            episodeList = copy
+        }
+        episodeListSent = false
+    }
+
     focus: true
 
     Keys.onPressed: function(event) {
@@ -291,6 +317,13 @@ FocusScope {
             }
         }
 
+        function onEpisodeListReady(key, info) {
+            if (key !== playerRoot.ratingKey) return
+            playerRoot.episodeList = info
+            playerRoot.episodeListSent = false
+            playerRoot.sendEpisodeList()
+        }
+
         function onNextEpisodeReady(detail) {
             if (!pendingNextEpisode) return
             // Empty detail → no next episode in the season (or a lookup failure).
@@ -322,6 +355,8 @@ FocusScope {
     // begin playing it from the beginning, carrying over the track languages.
     function advanceToEpisode(detail) {
         ratingKey   = detail.ratingKey
+        retargetEpisodeList(detail.ratingKey)
+        plexBackend.load_episode_list(detail.ratingKey)
         partKey     = detail.partKey      || ""
         partId      = detail.partId       || ""
         itemTitle   = detail.title        || ""
@@ -400,7 +435,18 @@ FocusScope {
                 // First position update means mpv is up and playing — drop the
                 // loading indicator (mpv's own window now covers the screen).
                 playerRoot.playbackStarted = true
+                playerRoot.mpvLive = true
+                if (!playerRoot.episodeListSent) playerRoot.sendEpisodeList()
             }
+        }
+
+        // An episode picked in the OSC's episode list. Quit mpv and play it
+        // once it has exited (onPlaybackEnded), like the QUALITY button.
+        function onEpisodeJumpRequested(id) {
+            if (id === "" || id === playerRoot.ratingKey) return
+            if (pendingEpisodeJump !== "" || pendingQualitySwitch || pendingNextEpisode) return
+            pendingEpisodeJump = id
+            mpvController.stop()
         }
         function onDurationChanged(ms) {
             if (ms > 0) playerRoot.lastKnownDurationMs = ms
@@ -417,6 +463,18 @@ FocusScope {
         }
 
         function onPlaybackEnded(finalPositionMs, finalDurationMs, reason) {
+            playerRoot.mpvLive = false
+            playerRoot.episodeListSent = false
+            if (pendingEpisodeJump !== "") {
+                // Save where we were in this episode, then fetch the chosen one;
+                // onNextEpisodeReady plays it from the start.
+                var jumpTo = pendingEpisodeJump
+                pendingEpisodeJump = ""
+                reportStopped(finalPositionMs, finalDurationMs)
+                pendingNextEpisode = true
+                plexBackend.load_queue_item(jumpTo)
+                return
+            }
             if (pendingQualitySwitch) {
                 // Step the quality for this viewing (Settings keeps its own) and
                 // ask for the stream again: a new transcode, or the original
@@ -501,6 +559,7 @@ FocusScope {
         // once the user touches it, but accept the legacy "ON" string too.
         var autoplayRaw = appCore.get_setting(moduleRoot.moduleId, "autoplay_next_episode")
         autoplayNext  = allowAutoplay && (autoplayRaw === true || autoplayRaw === "ON")
+        plexBackend.load_episode_list(ratingKey)
 
         if (resumeSetting === "ask" && viewOffset > 0) {
             overlayVisible = true

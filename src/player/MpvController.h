@@ -104,6 +104,10 @@ signals:
     // mpv-status.lua), shown when the module passes a `quality` script-opt.
     // The module steps its stream quality and restarts the stream there.
     void qualityCycleRequested();
+    // 240-MWii: an episode picked in the OSC's episode list (Down while
+    // playing; see "episode-list" in scripts/mpv-osc.lua). The module quits
+    // mpv and plays that episode, the same way autoplay plays the next one.
+    void episodeJumpRequested(const QString &id);
     // mpv-status.lua closed the TV Guide info card itself (the knob turned
     // past its last button).
     void tvguideInfoClosed();

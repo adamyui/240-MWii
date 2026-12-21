@@ -119,6 +119,17 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   episodes, TV Guide airings and the menus. When it runs out the screen shows
   GOOD NIGHT, playback stops and the Pi powers off (the same power-off as
   *Quit*). Run outside the 240mp service (on a Mac, say), the app just quits.
+- **Episode list** in the Plex and Jellyfin players. While a show is
+  playing, **Down** opens a list of every episode of the show (all seasons,
+  specials last on Plex), on the episode that's playing (marked PLAYING;
+  watched ones are dimmed). Up/Down move through it, Left/Right jump to the
+  previous/next season, Select plays the highlighted episode from the start
+  (your place in the current one is saved, and the audio and subtitle
+  languages carry over, as with autoplay), and Back closes it; it also closes
+  by itself after 15 seconds. **Up** still opens the player controls, and
+  Down inside the controls still moves to the buttons. On a movie, or in the
+  other players, Down opens the controls as before. The skip-intro prompt now
+  opens the controls by a message to mpv instead of a pretend Down press.
 - **Volume** in every video player: Volume +/- on a remote or keyboard,
   **RT / LT** on a controller (hold to keep going), Mute on a remote. The
   volume bar shows while it changes. The volume carries over to the next

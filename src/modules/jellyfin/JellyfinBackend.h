@@ -50,6 +50,13 @@ public:
                                        int audioStreamIndex, int subtitleStreamIndex,
                                        bool forceTranscode = false);
     Q_INVOKABLE void load_next_episode(const QString &currentItemId);
+    // 240-MWii: the player's episode list (Down while playing). Emits
+    // episodeListReady(itemId, info), info = { current, show, items: [{ id, s,
+    // e, t, w }] } with every episode of the show in aired order. Nothing is
+    // emitted for a movie or on failure. load_episode plays one from it: it
+    // emits nextEpisodeReady with that episode's detail (empty map on failure).
+    Q_INVOKABLE void load_episode_list(const QString &itemId);
+    Q_INVOKABLE void load_episode(const QString &itemId);
     Q_INVOKABLE void update_playback_progress(const QString &itemId, const QString &mediaSourceId, qint64 positionTicks, bool isPaused);
     Q_INVOKABLE void report_playback_stopped(const QString &itemId, const QString &mediaSourceId, qint64 positionTicks, bool failed = false);
     Q_INVOKABLE void report_playback_start(const QString &itemId, const QString &mediaSourceId, const QString &audioStreamId, const QString &subtitleStreamId, qint64 startPositionTicks = 0);
@@ -111,6 +118,7 @@ signals:
 
     // Emitted with the next episode's full detail (empty map if none)
     void nextEpisodeReady(const QVariantMap &detail);
+    void episodeListReady(const QString &itemId, const QVariantMap &info);
 
 public slots:
     void onSettingChanged(const QString &moduleId, const QString &key, const QVariant &value);

@@ -2456,6 +2456,52 @@ void PlexBackend::load_queue_item(const QString &ratingKey) {
     emitNextEpisode(ratingKey);
 }
 
+void PlexBackend::load_episode_list(const QString &ratingKey) {
+    const QString uri = serverUrl(), token = serverToken();
+    if (ratingKey.isEmpty() || uri.isEmpty()) return;
+    // Step 1: which show is this episode from?
+    auto *reply = plexGet(QUrl(uri + "/library/metadata/" + ratingKey), token);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, ratingKey, uri, token]() {
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError) return;
+        const QJsonArray metaArr = QJsonDocument::fromJson(reply->readAll())
+                                   .object()["MediaContainer"].toObject()["Metadata"].toArray();
+        if (metaArr.isEmpty()) return;
+        const QJsonObject meta = metaArr[0].toObject();
+        const QString showKey = meta["grandparentRatingKey"].toString();
+        if (meta["type"].toString() != "episode" || showKey.isEmpty()) return;
+        const QString showTitle = meta["grandparentTitle"].toString();
+
+        // Step 2: every episode of the show. allLeaves lists them in season
+        // order, specials (season 0) first; those move to the end.
+        auto *leaves = plexGet(QUrl(uri + "/library/metadata/" + showKey + "/allLeaves"), token);
+        connect(leaves, &QNetworkReply::finished, this, [this, leaves, ratingKey, showTitle]() {
+            leaves->deleteLater();
+            if (leaves->error() != QNetworkReply::NoError) return;
+            const QJsonArray eps = QJsonDocument::fromJson(leaves->readAll())
+                                   .object()["MediaContainer"].toObject()["Metadata"].toArray();
+            QVariantList items, specials;
+            for (const auto &ev : eps) {
+                const QJsonObject e = ev.toObject();
+                QVariantMap it;
+                it["id"] = e["ratingKey"].toString();
+                it["s"]  = e["parentIndex"].toInt();
+                it["e"]  = e["index"].toInt();
+                it["t"]  = e["title"].toString();
+                it["w"]  = e["viewCount"].toInt() > 0;
+                (e["parentIndex"].toInt() == 0 ? specials : items).append(it);
+            }
+            items.append(specials);
+            if (items.isEmpty()) return;
+            QVariantMap info;
+            info["current"] = ratingKey;
+            info["show"]    = showTitle;
+            info["items"]   = items;
+            emit episodeListReady(ratingKey, info);
+        });
+    });
+}
+
 void PlexBackend::resolve_card(const QString &guid, const QString &mode) {
     if (guid.isEmpty()) { emit cardError(QStringLiteral("THIS CARD HAS NO PLEX ITEM")); return; }
     const QString uri = serverUrl(), token = serverToken();

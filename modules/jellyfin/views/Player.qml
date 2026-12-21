@@ -64,6 +64,32 @@ FocusScope {
     property int lastKnownPositionMs: 0
     property int lastKnownDurationMs: 0
 
+    // 240-MWii episode list (Down while playing; scripts/mpv-osc.lua). The
+    // backend's list for the show, sent to each new mpv once it is playing.
+    // An episode picked there quits mpv; onPlaybackEnded then plays it the
+    // way autoplay plays the next one.
+    property var    episodeList:        null
+    property bool   episodeListSent:    false
+    property bool   mpvLive:            false
+    property string pendingEpisodeJump: ""
+
+    function sendEpisodeList() {
+        if (!episodeList || !mpvLive) return
+        episodeListSent = true
+        mpvController.scriptMessage([ "episode-list", JSON.stringify(episodeList) ])
+    }
+
+    // Keep the list we have, pointed at the new episode, until the fresh one
+    // (new watched marks, or another show in a queue) arrives.
+    function retargetEpisodeList(id) {
+        if (episodeList) {
+            var copy = JSON.parse(JSON.stringify(episodeList))
+            copy.current = id
+            episodeList = copy
+        }
+        episodeListSent = false
+    }
+
     focus: true
 
     Keys.onPressed: function(event) {
@@ -257,6 +283,8 @@ FocusScope {
     // begin playing it from the beginning, carrying over the track languages.
     function advanceToEpisode(detail) {
         itemId         = detail.itemId         || ""
+        retargetEpisodeList(itemId)
+        jellyfinBackend.load_episode_list(itemId)
         mediaSourceId  = detail.mediaSourceId  || detail.itemId || ""
         itemTitle      = detail.title          || ""
         audioStreams   = detail.audioStreams   || []
@@ -506,6 +534,13 @@ FocusScope {
             }
         }
 
+        function onEpisodeListReady(id, info) {
+            if (id !== playerRoot.itemId) return
+            playerRoot.episodeList = info
+            playerRoot.episodeListSent = false
+            playerRoot.sendEpisodeList()
+        }
+
         function onNextEpisodeReady(detail) {
             if (!pendingNextEpisode) return
             // Empty detail → no next episode in the season
@@ -527,6 +562,8 @@ FocusScope {
                 // First position update means mpv is up and playing — drop the
                 // loading indicator (mpv's own window now covers the screen).
                 playerRoot.playbackStarted = true
+                playerRoot.mpvLive = true
+                if (!playerRoot.episodeListSent) playerRoot.sendEpisodeList()
 
                 // --- Skip segment tracking ---
                 if (playerRoot.segments.length > 0) {
@@ -606,6 +643,16 @@ FocusScope {
         // 240-MWii: the OSC's QUALITY button. A new quality is a new stream
         // (a different transcode, or the original file for DIRECT) — same
         // deferred-until-exit contract as onSubtitleCycleRequested above.
+        // An episode picked in the OSC's episode list. Quit mpv and play it
+        // once it has exited (onPlaybackEnded), like the QUALITY button.
+        function onEpisodeJumpRequested(id) {
+            if (id === "" || id === playerRoot.itemId) return
+            if (pendingEpisodeJump !== "" || pendingTrackSwitch !== ""
+                || pendingRetryTranscode || pendingNextEpisode) return
+            pendingEpisodeJump = id
+            mpvController.stop()
+        }
+
         function onQualityCycleRequested() {
             if (pendingTrackSwitch !== "") return
             playerRoot.lastKnownPositionMs = mpvController.position
@@ -614,6 +661,18 @@ FocusScope {
         }
 
         function onPlaybackEnded(finalPositionMs, finalDurationMs, reason) {
+            playerRoot.mpvLive = false
+            playerRoot.episodeListSent = false
+            if (pendingEpisodeJump !== "") {
+                // Save where we were in this episode, then fetch the chosen one;
+                // onNextEpisodeReady plays it from the start.
+                var jumpTo = pendingEpisodeJump
+                pendingEpisodeJump = ""
+                reportStopped(finalPositionMs, finalDurationMs)
+                pendingNextEpisode = true
+                jellyfinBackend.load_episode(jumpTo)
+                return
+            }
             if (pendingTrackSwitch === "quality") {
                 // Step the quality for this viewing (Settings keeps its own)
                 // and re-request at it; onStreamUrlReady resumes at
@@ -722,6 +781,7 @@ FocusScope {
         // once the user touches it, but accept the legacy "ON" string too.
         var autoplayRaw = mc["autoplay_next_episode"]
         autoplayNext = (autoplayRaw === true || autoplayRaw === "ON")
+        jellyfinBackend.load_episode_list(itemId)
 
         // Hoist skip settings
         introSkipSetting = mc["intro_skip"] || "Off"
