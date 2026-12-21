@@ -960,7 +960,11 @@ QVector<TvGuideBackend::Airing> TvGuideBackend::daySchedule(int channel, qint64 
     const qint64 dayStart = d.startOfDay().toMSecsSinceEpoch();
     const qint64 dayEnd   = d.addDays(1).startOfDay().toMSecsSinceEpoch();
     QVector<Airing> day;
-    if (m_noAds) {
+    // Days before the re-roll keep their commercials: those schedules end
+    // exactly at midnight, so the re-roll day starts clean. (Built without
+    // commercials, the day before's last video ran past midnight, on top of
+    // the re-roll day's first program.)
+    if (m_noAds && d >= m_noAdsAnchor) {
         const ChainState st = chainStateAt(channel, d);
         ChainState next;
         day = buildDay(channel, dayStart, dayEnd, &st, &next);

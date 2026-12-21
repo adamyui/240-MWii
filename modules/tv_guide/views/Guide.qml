@@ -65,9 +65,34 @@ FocusScope {
         if (loading || channels.length === 0) return
         var list = []
         for (var i = 0; i < channels.length; i++)
-            list.push(tvGuideBackend.programs(i, windowStart, windowEnd))
+            list.push(fitWindow(tvGuideBackend.programs(i, windowStart, windowEnd)))
         programsByChannel = list
         refreshNow()
+    }
+    // The programs as boxes in the window: ds/de where each box is drawn,
+    // as/ae when it counts as airing. Without commercials programs end at
+    // any minute, so a box with only a minute or two in the window (the end
+    // of one at the left edge, say) would be a sliver: it's folded into the
+    // box next to it instead.
+    function fitWindow(progs) {
+        var out = []
+        for (var i = 0; i < progs.length; i++) {
+            var p = progs[i]
+            var s = Math.max(p.start, windowStart), e = Math.min(p.end, windowEnd)
+            if (e <= s) continue
+            out.push({ start: p.start, end: p.end, title: p.title, subtitle: p.subtitle,
+                       block: p.block, ds: s, de: e, as: p.start, ae: p.end })
+        }
+        var minMs = 4 * 60 * 1000
+        for (var k = 0; k < out.length && out.length > 1; ) {
+            var b = out[k]
+            if (b.de - b.ds >= minMs) { k++; continue }
+            var n = k + 1 < out.length ? out[k + 1] : out[k - 1]
+            n.ds = Math.min(n.ds, b.ds); n.de = Math.max(n.de, b.de)
+            n.as = Math.min(n.as, b.as); n.ae = Math.max(n.ae, b.ae)
+            out.splice(k, 1)
+        }
+        return out
     }
     function refreshNow() {
         if (loading || channels.length === 0) return
@@ -527,10 +552,10 @@ FocusScope {
                     Repeater {
                         model: row.progs
                         delegate: Rectangle {
-                            readonly property double s: Math.max(modelData.start, guideRoot.windowStart)
-                            readonly property double e: Math.min(modelData.end, guideRoot.windowEnd)
-                            readonly property bool airing: modelData.start <= guideRoot.now
-                                                           && guideRoot.now < modelData.end
+                            readonly property double s: modelData.ds
+                            readonly property double e: modelData.de
+                            readonly property bool airing: modelData.as <= guideRoot.now
+                                                           && guideRoot.now < modelData.ae
                             visible: e > s
                             x: guideRoot.chW + (s - guideRoot.windowStart)
                                / (guideRoot.windowEnd - guideRoot.windowStart) * guideRoot.progW
