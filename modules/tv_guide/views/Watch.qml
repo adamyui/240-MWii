@@ -115,8 +115,9 @@ FocusScope {
     }
 
     // ── Program info card (Up while watching) ───────────────────────────────
-    // Drawn by mpv-status.lua over the video, with AUDIO, SUBTITLE, CROP and
-    // SLEEP buttons: Left / Right pick one, Select presses it. Up / Back
+    // Drawn by mpv-status.lua over the video, with AUDIO, SUBTITLE, CROP,
+    // QUALITY (a Jellyfin program) and SLEEP buttons: Left / Right pick one,
+    // Select presses it. Up / Back
     // close it, and it closes by itself 8 s after the last key.
     property bool infoOpen: false
 
@@ -131,6 +132,7 @@ FocusScope {
             start: a.programStart || 0, end: a.programEnd || 0,
             next: a.nextTitle || "", nextTime: a.nextStart ? fmtTime(a.nextStart) : "",
             crop: !mpvController.cropButtonHidden(),
+            quality: a.remoteProgram ? tvGuideBackend.streamQualityLabel() : "",
             hint: root.hints.select + ":PRESS  " + root.hints.back + ":CLOSE",
             colors: { bg: String(root.surfaceColor), acc: String(root.accentColor),
                       text: String(root.primaryColor), sec: String(root.secondaryColor),
@@ -370,6 +372,19 @@ FocusScope {
         function onTvguideInfoClosed() {
             watchRoot.infoOpen = false
             infoTimer.stop()
+        }
+        // 240-MWii: the card's QUALITY button. Step the Jellyfin stream
+        // quality and tune in again at the live spot, as a channel change does.
+        function onQualityCycleRequested() {
+            if (!watchRoot.playing || !watchRoot.airing.remoteProgram) return
+            tvGuideBackend.cycleStreamQuality()
+            watchRoot.playing = false        // the old player's end is ignored
+            retuneTimer.stop()
+            startTimer.stop()
+            watchRoot.lastPlayEnd = 0
+            watchRoot.failures = 0
+            watchRoot.tune()
+            if (!startTimer.running) mpvController.stop()
         }
         function onPositionChanged(ms) {
             if (watchRoot.miniOpen && watchRoot.playing && !watchRoot.miniSent)

@@ -49,6 +49,7 @@
       "type": "list_single",
       "options_source": "dynamic",
       "options_slot": "getVideoQualities",
+      "default": "2000",
       "requires_auth": true
     },
     {

@@ -56,7 +56,7 @@
       "key": "stream_quality",
       "label": "Jellyfin Quality",
       "type": "list_single",
-      "options": ["Same as Jellyfin", "480p", "576p", "720p", "Original"],
+      "options": ["Same as Jellyfin", "480p", "576p", "720p", "1080p", "Original"],
       "default": "Same as Jellyfin",
       "description": "Lower = less to send over Wi-Fi, fewer stalls\n480p suits a CRT. Applies when the guide reopens"
     },

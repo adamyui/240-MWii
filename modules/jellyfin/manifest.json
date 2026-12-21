@@ -24,7 +24,7 @@
       "type": "list_single",
       "options_source": "dynamic",
       "options_slot": "getVideoQualities",
-      "default": "auto",
+      "default": "480p",
       "requires_auth": true
     },
     {

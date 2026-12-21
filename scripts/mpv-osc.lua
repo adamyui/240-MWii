@@ -92,6 +92,10 @@ local sub_cycle   = mp.get_opt("sub-cycle") == "1"
 -- Same for audio when the track is baked into the stream (Jellyfin transcode):
 -- the AUDIO button asks the module to re-request rather than cycling locally.
 local audio_cycle = mp.get_opt("audio-cycle") == "1"
+-- 240-MWii: the stream quality (480P, 720P, 1080P, DIRECT...), set by the
+-- Jellyfin and Plex players. When present a QUALITY button shows it; pressing
+-- it asks the module to step to the next quality and restart the stream there.
+local quality_label = (mp.get_opt("quality") or ""):gsub("_", " ")
 
 local btn_actions = {
     function()
@@ -157,6 +161,11 @@ local function build_left_btns(has_sub, has_pl, bar_w)
     end
     if not hide_crop then
         table.insert(btns, {label="CROP", width=math.floor(bar_w * 0.090625), action=btn_actions[3]})
+    end
+    if quality_label ~= "" then
+        table.insert(btns, {label=quality_label, width=math.floor(bar_w * 0.11), action=function()
+            mp.commandv("script-message", "cycle-quality")
+        end})
     end
     if has_pl then
         table.insert(btns, {label="<", width=math.floor(bar_w * 0.055), action=btn_actions[5]})
@@ -267,8 +276,13 @@ local function draw_menu()
         first_line = "AUDIO: " .. get_audio_str()
     end
     draw_text(ass, lm, info_y, 4, first_line, info_fs, C_WHITE, A_OPAQUE)
+    local info_line = 1
     if has_sub then
         draw_text(ass, lm, info_y + info_lh, 4, "SUBTITLE: " .. get_sub_str(),  info_fs, C_WHITE, A_OPAQUE)
+        info_line = 2
+    end
+    if quality_label ~= "" then
+        draw_text(ass, lm, info_y + info_lh * info_line, 4, "QUALITY: " .. quality_label, info_fs, C_WHITE, A_OPAQUE)
     end
 
     -- ── Row 1: Time text ──────────────────────────────────────────

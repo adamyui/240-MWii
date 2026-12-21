@@ -33,7 +33,7 @@ FocusScope {
     property bool   pendingRetryTranscode: false
     // Set when the user changed a track mid-transcode: mpv is quitting so we can
     // re-request the stream with a different audio track / burned-in subtitle
-    // (not a real stop). "audio", "sub", or "" for none.
+    // / quality (not a real stop). "audio", "sub", "quality", or "" for none.
     property string pendingTrackSwitch: ""
     property string carryAudioLang:     ""
     property string carrySubLang:       "__off__"
@@ -383,6 +383,12 @@ FocusScope {
         }
     }
 
+    // 240-MWii: the OSC's QUALITY button shows this (spaces/commas can't go in
+    // a script-opt; the labels have none).
+    function qualityOpt() {
+        return "--script-opts-append=quality=" + jellyfinBackend.quality_label()
+    }
+
     function doStartPlayback(offsetMs) {
         var jfToken = jellyfinBackend.get_access_token()
         if (isTranscoding) {
@@ -421,7 +427,8 @@ FocusScope {
                 "--script-opts-append=transcode-sub=" + subName,
                 "--script-opts-append=sub-cycle=" + (subtitleStreams.length > 0 ? "1" : "0"),
                 "--script-opts-append=transcode-audio=" + audioName,
-                "--script-opts-append=audio-cycle=" + (audioStreams.length > 0 ? "1" : "0")
+                "--script-opts-append=audio-cycle=" + (audioStreams.length > 0 ? "1" : "0"),
+                qualityOpt()
             ]
 
             mpvController.loadAndPlay(streamUrl, offsetMs / 1000.0,
@@ -434,7 +441,7 @@ FocusScope {
             var sub = buildSubArgs()
             mpvController.loadAndPlay(streamUrl, offsetMs / 1000.0,
                                        audioTrack, sub.track, sub.urls, [], false, -1, 0.0, "",
-                                       false, "", false, sub.titles, 0.0, false, [], jfToken)
+                                       false, "", false, sub.titles, 0.0, false, [ qualityOpt() ], jfToken)
         }
     }
 
@@ -487,11 +494,13 @@ FocusScope {
                 return
             }
             if (pendingRetryTranscode) {
-                // Fallback transcode after a direct-play failure. The transcode
-                // covers the full timeline from 0, so seek mpv to where we left off.
+                // Fallback transcode after a direct-play failure, or a track /
+                // quality switch. A transcode covers the full timeline from 0,
+                // so seek mpv to where we left off. (A switch to DIRECT gets the
+                // original file, so not every retry is a transcode.)
                 pendingRetryTranscode = false
                 playerRoot.streamUrl = url
-                playerRoot.isTranscoding = true
+                playerRoot.isTranscoding = url.indexOf("master.m3u8") >= 0
                 doStartPlayback(lastKnownPositionMs > 0 ? lastKnownPositionMs : viewOffset)
                 return
             }
@@ -594,7 +603,31 @@ FocusScope {
             mpvController.stop()
         }
 
+        // 240-MWii: the OSC's QUALITY button. A new quality is a new stream
+        // (a different transcode, or the original file for DIRECT) — same
+        // deferred-until-exit contract as onSubtitleCycleRequested above.
+        function onQualityCycleRequested() {
+            if (pendingTrackSwitch !== "") return
+            playerRoot.lastKnownPositionMs = mpvController.position
+            playerRoot.pendingTrackSwitch = "quality"
+            mpvController.stop()
+        }
+
         function onPlaybackEnded(finalPositionMs, finalDurationMs, reason) {
+            if (pendingTrackSwitch === "quality") {
+                // Step the quality for this viewing (Settings keeps its own)
+                // and re-request at it; onStreamUrlReady resumes at
+                // lastKnownPositionMs. DIRECT asks for the original file.
+                pendingTrackSwitch = ""
+                reportStopped(finalPositionMs, finalDurationMs)
+                stoppedReported = false
+                var q = jellyfinBackend.next_session_quality()
+                pendingRetryTranscode = true
+                var qAIdx = selectedAudioId ? parseInt(selectedAudioId) : -1
+                var qSIdx = selectedSubtitleId ? parseInt(selectedSubtitleId) : -1
+                jellyfinBackend.get_playback_url(itemId, mediaSourceId, qAIdx, qSIdx, q !== "auto")
+                return
+            }
             if (pendingTrackSwitch !== "") {
                 // mpv exited because we asked it to (onAudio/onSubtitleCycleRequested),
                 // not because the user stopped. Close out the old transcode session so
@@ -713,6 +746,9 @@ FocusScope {
     Component.onDestruction: {
         if (streamUrl !== "")
             reportStopped(lastKnownPositionMs, lastKnownDurationMs)
+        // The QUALITY button's choice lasts while this player is open (next
+        // episodes included); the next video starts at Settings > Video Quality.
+        jellyfinBackend.set_session_quality("")
     }
 
     Rectangle {

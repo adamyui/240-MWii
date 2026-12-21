@@ -278,7 +278,8 @@ void TvGuideBackend::finishScan() {
     // bumper source (each item once per kind).
     const JellyfinAuth auth = jellyfinAuth();
     if (!auth.server.isEmpty()) {
-        const QString quality = jellyfinQuality();
+        m_streamQuality = jellyfinQuality();
+        const QString quality = m_streamQuality;
         for (Channel &ch : m_channels) {
             QSet<QString> seen, seenBumpers;
             const QVector<Source> srcs = m_sources.value(ch.name);
@@ -297,6 +298,7 @@ void TvGuideBackend::finishScan() {
                     // Bumpers are short: the original file starts at once, where
                     // a transcode would spend seconds starting up for each one.
                     v.path = src.bumpers ? v.stillPath : jellyfinStreamUrl(auth, id, quality);
+                    if (!src.bumpers) v.remoteId = id;
                     v.show = o["show"].toString();
                     v.episode = o["episode"].toString();
                     v.durMs = qint64(o["durMs"].toDouble());
@@ -1022,6 +1024,9 @@ QVariantMap TvGuideBackend::airingAt(int channel, double atMsD) {
         for (int k = i; k <= l && !remote; ++k)
             remote = m_videos[day[k].video].remote;
         r["remote"] = remote;
+        // This airing is a Jellyfin program (not a bumper): the info card's
+        // QUALITY button applies to it.
+        r["remoteProgram"] = !a.bumper && !v.remoteId.isEmpty();
     }
 
     // Next program: the first airing of the next group.
@@ -1138,16 +1143,39 @@ TvGuideBackend::JellyfinAuth TvGuideBackend::jellyfinAuth() const {
 
 QString TvGuideBackend::jellyfinQuality() const {
     QFile f(m_dataRoot + "/config.json");
-    if (!f.open(QIODevice::ReadOnly)) return QStringLiteral("auto");
+    if (!f.open(QIODevice::ReadOnly)) return QStringLiteral("480p");
     const QJsonObject modules = QJsonDocument::fromJson(f.readAll()).object()["modules"].toObject();
-    // TV Guide > Jellyfin Quality: 480p / 576p / 720p transcode on the
+    // TV Guide > Jellyfin Quality: 480p / 576p / 720p / 1080p transcode on the
     // server to that size and bitrate (much less to send over Wi-Fi; the CRT
     // shows 480 lines anyway); Original sends the file as it is.
     const QString own = modules[kModuleId].toObject()["stream_quality"].toString().trimmed().toLower();
     if (own == QLatin1String("original")) return QStringLiteral("auto");
-    if (own == QLatin1String("480p") || own == QLatin1String("576p") || own == QLatin1String("720p"))
+    if (own == QLatin1String("480p") || own == QLatin1String("576p") || own == QLatin1String("720p")
+        || own == QLatin1String("1080p"))
         return own;
-    return modules["com.240mp.jellyfin"].toObject()["video_quality"].toString(QStringLiteral("auto"));
+    // Same as Jellyfin: its Video Quality, 480p when never set (as there).
+    return modules["com.240mp.jellyfin"].toObject()["video_quality"].toString(QStringLiteral("480p"));
+}
+
+QString TvGuideBackend::streamQualityLabel() const {
+    const QString q = m_streamQuality.isEmpty() ? jellyfinQuality() : m_streamQuality;
+    return q == QLatin1String("auto") ? QStringLiteral("ORIGINAL") : q.toUpper();
+}
+
+QString TvGuideBackend::cycleStreamQuality() {
+    const QString cur = m_streamQuality.isEmpty() ? jellyfinQuality() : m_streamQuality;
+    m_streamQuality = cur == QLatin1String("480p") || cur == QLatin1String("576p") ? QStringLiteral("720p")
+                    : cur == QLatin1String("720p")  ? QStringLiteral("1080p")
+                    : cur == QLatin1String("1080p") ? QStringLiteral("auto")
+                                                    : QStringLiteral("480p");
+    const JellyfinAuth auth = jellyfinAuth();
+    if (!auth.server.isEmpty()) {
+        for (Video &v : m_videos)
+            if (v.remote && !v.remoteId.isEmpty())
+                v.path = jellyfinStreamUrl(auth, v.remoteId, m_streamQuality);
+    }
+    qInfo("[TvGuide] Jellyfin stream quality: %s", qPrintable(m_streamQuality));
+    return streamQualityLabel();
 }
 
 QString TvGuideBackend::jellyfinStreamUrl(const JellyfinAuth &auth, const QString &id,

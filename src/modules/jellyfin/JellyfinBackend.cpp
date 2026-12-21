@@ -147,8 +147,40 @@ QJsonObject JellyfinBackend::moduleConfig() const {
     return loadConfig()["modules"].toObject()[kModuleId].toObject();
 }
 
+// 240-MWii: a 480p transcode unless Settings > Video Quality says otherwise
+// (light on Wi-Fi, and all a CRT shows); pick 720p / 1080p for an HD screen.
+static const char *const kDefaultVideoQuality = "480p";
+
+// The quality in effect: the player's QUALITY button's choice while it plays
+// (set_session_quality), else Settings > Video Quality.
+QString JellyfinBackend::videoQuality() const {
+    if (!m_sessionQuality.isEmpty()) return m_sessionQuality;
+    return moduleConfig()["video_quality"].toString(kDefaultVideoQuality);
+}
+
+void JellyfinBackend::set_session_quality(const QString &quality) {
+    m_sessionQuality = quality;
+}
+
+// QUALITY button: 480p -> 720p -> 1080p -> Direct Play -> 480p (576p, a
+// Settings-only choice, steps on to 720p). Applies to the next stream request.
+QString JellyfinBackend::next_session_quality() {
+    const QString cur = videoQuality();
+    const QString next = cur == QLatin1String("480p") || cur == QLatin1String("576p") ? QStringLiteral("720p")
+                       : cur == QLatin1String("720p")  ? QStringLiteral("1080p")
+                       : cur == QLatin1String("1080p") ? QStringLiteral("auto")
+                                                       : QStringLiteral("480p");
+    m_sessionQuality = next;
+    return next;
+}
+
+QString JellyfinBackend::quality_label() const {
+    const QString q = videoQuality();
+    return q == QLatin1String("auto") ? QStringLiteral("DIRECT") : q.toUpper();
+}
+
 int JellyfinBackend::videoQualityBitrate() const {
-    QString quality = moduleConfig()["video_quality"].toString("auto");
+    QString quality = videoQuality();
     if (quality == QLatin1String("auto"))  return 1000000000; // direct play — 1000 Mbps cap
     if (quality == QLatin1String("1080p")) return 10000000;
     if (quality == QLatin1String("720p"))  return 6000000;
@@ -157,7 +189,7 @@ int JellyfinBackend::videoQualityBitrate() const {
 }
 
 int JellyfinBackend::videoQualityMaxHeight() const {
-    QString quality = moduleConfig()["video_quality"].toString("auto");
+    QString quality = videoQuality();
     if (quality == QLatin1String("auto"))  return 0; // direct play — no cap
     if (quality == QLatin1String("1080p")) return 1080;
     if (quality == QLatin1String("720p"))  return 720;
@@ -1033,7 +1065,7 @@ void JellyfinBackend::get_playback_url(const QString &itemId, const QString &med
     // HLS transcode. forceTranscode overrides "auto" for a fallback retry after
     // a direct-play failure (see Player.qml onPlaybackEnded).
     const bool directPlay = !forceTranscode
-                          && (moduleConfig()["video_quality"].toString("auto")
+                          && (videoQuality()
                               == QLatin1String("auto"));
     const int maxBitrate = videoQualityBitrate();
     const int maxHeight  = videoQualityMaxHeight();

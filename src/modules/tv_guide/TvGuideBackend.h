@@ -104,6 +104,12 @@ public:
     // mpv options for a program streamed from Jellyfin: ride out Wi-Fi dips
     // (buffer a few seconds before resuming after a stall).
     Q_INVOKABLE QStringList streamArgs() const;
+    // 240-MWii: the info card's QUALITY button. The Jellyfin programs' stream
+    // quality starts at Settings > TV Guide > Jellyfin Quality each time the
+    // guide opens; cycleStreamQuality steps it (480p, 720p, 1080p, Original)
+    // and rebuilds their stream URLs, so the next tune plays at it.
+    Q_INVOKABLE QString streamQualityLabel() const;
+    Q_INVOKABLE QString cycleStreamQuality();
 
     // ── Jellyfin sources ──
     // Every channel name (folders + Jellyfin-only): [{ name, sources, folder }]
@@ -148,6 +154,7 @@ private:
         bool    remote = false;   // a Jellyfin stream (path is its URL)
         QString stillPath;        // Jellyfin: the original file, for preview frames
         QString serverPath;       // Jellyfin: the file's path on the server (for ad_breaks.json)
+        QString remoteId;         // Jellyfin program (not a bumper): its item id, to rebuild path
         QVector<qint64> breaksMs; // ad break points from ad_breaks.json (sorted)
     };
     struct Channel {
@@ -203,6 +210,7 @@ private:
     // TV Guide's Jellyfin Quality, or (Same as Jellyfin) the Jellyfin
     // module's video_quality.
     QString jellyfinQuality() const;
+    QString m_streamQuality;   // in effect for Jellyfin programs (QUALITY button)
     static QString jellyfinStreamUrl(const JellyfinAuth &auth, const QString &id,
                                      const QString &quality);
     QNetworkRequest jellyfinRequest(const JellyfinAuth &auth, const QUrl &url) const;

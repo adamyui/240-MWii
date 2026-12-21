@@ -55,6 +55,11 @@ FocusScope {
     property int  choiceIndex:        0
     property string resumeSetting:    "ask"
     property bool pendingRetryTranscode: false
+    // 240-MWii: the OSC's QUALITY button. mpv is quitting so the stream can be
+    // re-requested at the next quality; the new one plays from switchPositionMs.
+    property bool pendingQualitySwitch: false
+    property bool qualitySwitchToDirect: false
+    property int  switchPositionMs: 0
 
     // Autoplay-next-episode. When enabled, a natural end-of-file advances to the
     // next episode in the same season, carrying over the audio/subtitle language.
@@ -217,16 +222,23 @@ FocusScope {
         startTimer.restart()
     }
 
+    // The OSC's QUALITY button shows this (no spaces or commas in the labels).
+    function qualityArgs() {
+        return [ "--script-opts-append=quality=" + plexBackend.quality_label() ]
+    }
+
     function doStartPlayback(offsetMs) {
         if (isTranscoding) {
             // Transcode covers the full timeline (requested at offset 0), so seek mpv
             // to the resume point. This keeps everything before offsetMs seekable, so
             // the user can rewind past the resume point.
-            mpvController.loadAndPlay(streamUrl, offsetMs / 1000.0, 0, -1, [], [], false, -1, 0.0, plexToken)
+            mpvController.loadAndPlay(streamUrl, offsetMs / 1000.0, 0, -1, [], [], false, -1, 0.0, plexToken,
+                                       false, "", false, [], 0.0, false, qualityArgs())
         } else {
             var sub = buildSubArgs()
             mpvController.loadAndPlay(streamUrl, offsetMs / 1000.0,
-                                       audioIdx + 1, sub.track, sub.urls, [], false, -1, 0.0, plexToken)
+                                       audioIdx + 1, sub.track, sub.urls, [], false, -1, 0.0, plexToken,
+                                       false, "", false, [], 0.0, false, qualityArgs())
         }
     }
 
@@ -258,13 +270,23 @@ FocusScope {
                 doStartPlayback(0)
                 return
             }
+            if (pendingQualitySwitch) {
+                // The stream at the new quality: carry on where the old one was.
+                pendingQualitySwitch = false
+                playerRoot.streamUrl = url
+                playerRoot.plexToken = plexToken
+                isTranscoding = !qualitySwitchToDirect
+                doStartPlayback(switchPositionMs)
+                return
+            }
             if (pendingRetryTranscode) {
                 pendingRetryTranscode = false
                 isTranscoding = true
                 // Fallback transcode was requested at offset 0 (full timeline), so seek
                 // mpv to the resume point — keeps everything before it seekable.
                 var sub = buildSubArgs()
-                mpvController.loadAndPlay(url, viewOffset / 1000.0, audioIdx + 1, sub.track, sub.urls, [], false, -1, 0.0, plexToken)
+                mpvController.loadAndPlay(url, viewOffset / 1000.0, audioIdx + 1, sub.track, sub.urls, [], false, -1, 0.0, plexToken,
+                                           false, "", false, [], 0.0, false, qualityArgs())
                 return
             }
         }
@@ -384,7 +406,35 @@ FocusScope {
             if (ms > 0) playerRoot.lastKnownDurationMs = ms
         }
 
+        // 240-MWii: the OSC's QUALITY button. Quit mpv and do the switch once
+        // it has exited (onPlaybackEnded), so its exit isn't taken for a stop.
+        function onQualityCycleRequested() {
+            if (pendingQualitySwitch) return
+            switchPositionMs = mpvController.position > 0 ? mpvController.position
+                                                          : lastKnownPositionMs
+            pendingQualitySwitch = true
+            mpvController.stop()
+        }
+
         function onPlaybackEnded(finalPositionMs, finalDurationMs, reason) {
+            if (pendingQualitySwitch) {
+                // Step the quality for this viewing (Settings keeps its own) and
+                // ask for the stream again: a new transcode, or the original
+                // file for DIRECT. onStreamUrlReady plays it. A new session id,
+                // so the server doesn't hand back the old transcode.
+                if (trackProgress)
+                    plexBackend.update_timeline(ratingKey, partKey, "playing",
+                                                switchPositionMs, lastKnownDurationMs || finalDurationMs)
+                var q = plexBackend.next_session_quality()
+                qualitySwitchToDirect = (q === "auto")
+                sessionId = newSessionId()
+                if (qualitySwitchToDirect)
+                    plexBackend.build_stream_url(ratingKey, partKey, sessionId)
+                else
+                    plexBackend.request_transcode(ratingKey, partKey, sessionId,
+                                                  selectedAudioId, selectedSubtitleId, 0)
+                return
+            }
             if (reason === "failed") {
                 if (!isTranscoding) {
                     // Direct play failed (e.g. HTTP 500 from PMS on WAN). Retry
@@ -438,6 +488,10 @@ FocusScope {
                                             mpvController.position, mpvController.duration)
         }
     }
+
+    // The QUALITY button's choice lasts while this player is open (next
+    // episodes included); the next video starts at Settings > Video Quality.
+    Component.onDestruction: plexBackend.set_session_quality("")
 
     Component.onCompleted: {
         initStreamIndices()

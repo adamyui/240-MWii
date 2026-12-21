@@ -608,6 +608,8 @@ void MpvController::onIpcReadyRead() {
                         emit subtitleCycleRequested();
                     else if (msg == "cycle-audio")
                         emit audioCycleRequested();
+                    else if (msg == "cycle-quality")
+                        emit qualityCycleRequested();
                     else if (msg == "sleep-cycle")
                         cycleSleepTimer();
                     else if (msg == "tvguide-info-closed")

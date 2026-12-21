@@ -400,7 +400,8 @@ mp.observe_property("osd-dimensions", "native", function() render_mini() end)
 --                                        closes the card and tells the app
 --                                        (script-message tvguide-info-closed)
 -- json: { num, name, title, subtitle, start, end (epoch ms), next, nextTime,
---         crop (bool: CROP available), hint, colors: { bg, acc, text, sec, dim } }
+--         crop (bool: CROP available), quality (Jellyfin stream quality, e.g.
+--         "480P", or "" for none), hint, colors: { bg, acc, text, sec, dim } }
 -- A panel at the bottom: channel, then the program's title and episode,
 -- its time slot with a bar for how far into it we are, what's on next, the
 -- current audio / subtitle tracks, and the buttons: AUDIO, SUBTITLE (when
@@ -451,6 +452,11 @@ local function info_buttons()
     end
     if info_data and info_data.crop then
         b[#b + 1] = { label = "CROP", action = function() mp.command("no-osd cycle-values panscan 0 1") end }
+    end
+    -- 240-MWii: a Jellyfin program's stream quality; the app steps it and
+    -- retunes (the card closes with the old player).
+    if info_data and (info_data.quality or "") ~= "" then
+        b[#b + 1] = { label = info_data.quality, action = function() mp.commandv("script-message", "cycle-quality") end }
     end
     b[#b + 1] = { label = sleep_label(), action = function() mp.commandv("script-message", "sleep-cycle") end }
     return b
@@ -546,6 +552,7 @@ local function render_info()
     -- Current tracks, then the buttons (the focused one filled).
     local tracks = "AUDIO: " .. track_str("audio")
     if has_subs() then tracks = tracks .. "   SUB: " .. track_str("sub") end
+    if (d.quality or "") ~= "" then tracks = tracks .. "   QUALITY: " .. d.quality end
     text(7, x0 + pad, y, nfs, DIM, fit(tracks, inner, nfs))
     y = y + nfs * 1.6
 

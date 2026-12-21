@@ -65,6 +65,11 @@ public:
     Q_INVOKABLE QString get_auth_state();
     Q_INVOKABLE void getLibraries();
     Q_INVOKABLE void getVideoQualities();
+    // 240-MWii: the player's QUALITY button. The session quality overrides
+    // Settings > Video Quality for stream requests until cleared ("").
+    Q_INVOKABLE void set_session_quality(const QString &quality);
+    Q_INVOKABLE QString next_session_quality();   // steps it, returns the new one
+    Q_INVOKABLE QString quality_label() const;    // "480P" ... "DIRECT", for the OSC
     Q_INVOKABLE void get_resume_playback_options();
     Q_INVOKABLE void load_server_preferences();
 
@@ -121,6 +126,7 @@ private:
     QString m_userName;
     QString m_serverName;
     QString m_quickConnectSecret;
+    QString m_sessionQuality;   // QUALITY button choice while a player is open
     QString m_quickConnectServerUrl;
     QString m_currentPlaySessionId;
     QString m_currentPlayMethod; // "DirectPlay" or "Transcode" — for /Sessions reporting
@@ -152,6 +158,7 @@ private:
     QJsonObject loadConfig() const;
     void saveConfig(const QJsonObject &cfg) const;
 
+    QString videoQuality() const;
     int videoQualityBitrate() const;
     int videoQualityMaxHeight() const;
     QJsonObject moduleConfig() const;

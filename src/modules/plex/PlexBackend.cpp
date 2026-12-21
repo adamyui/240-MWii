@@ -781,9 +781,38 @@ QString PlexBackend::userToken() const {
     return t.isEmpty() ? auth["auth_token"].toString() : t;
 }
 
+// 240-MWii: the player's QUALITY button. While a player is open its choice
+// overrides Settings > Video Quality for stream requests; "" clears it.
+void PlexBackend::set_session_quality(const QString &quality) {
+    m_sessionQuality = quality;
+}
+
+// 2 Mbps (480p) -> 4 Mbps (720p) -> 8 Mbps (1080p) -> Direct Play -> 2 Mbps.
+QString PlexBackend::next_session_quality() {
+    const QString cur = videoQuality();
+    const QString next = cur == QLatin1String("auto") ? QStringLiteral("2000")
+                       : cur.toInt() >= 8000           ? QStringLiteral("auto")
+                       : cur.toInt() >= 4000           ? QStringLiteral("8000")
+                                                       : QStringLiteral("4000");
+    m_sessionQuality = next;
+    return next;
+}
+
+QString PlexBackend::quality_label() const {
+    const QString q = videoQuality();
+    if (q == QLatin1String("auto")) return QStringLiteral("DIRECT");
+    const int kbps = q.toInt();
+    if (kbps == 2000) return QStringLiteral("480P");
+    if (kbps == 4000) return QStringLiteral("720P");
+    if (kbps == 8000) return QStringLiteral("1080P");
+    return QString::number(kbps / 1000.0, 'g', 2) + QStringLiteral("MBPS");
+}
+
 QString PlexBackend::videoQuality() const {
+    if (!m_sessionQuality.isEmpty()) return m_sessionQuality;
     QJsonObject cfg = loadConfig();
-    return cfg["modules"].toObject()["com.240mp.plex"].toObject()["video_quality"].toString("auto");
+    // 240-MWii: 2 Mbps (480p) unless Settings > Video Quality says otherwise.
+    return cfg["modules"].toObject()["com.240mp.plex"].toObject()["video_quality"].toString("2000");
 }
 
 // ---------------------------------------------------------------------------

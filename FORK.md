@@ -617,11 +617,19 @@ the SSD and the channel disappears from the guide and from this list the next
 time they open; its sources are remembered, so putting the folder back brings
 them back. (If the whole TV Guide folder is missing, e.g. the SSD isn't
 mounted, channels with Jellyfin sources still air from Jellyfin alone.) Videos stream at
-**Settings → TV Guide → Jellyfin Quality**: **480p**, **576p** or **720p**
-has the server convert them to that size while they play (far less to send,
+**Settings → TV Guide → Jellyfin Quality**: **480p**, **576p**, **720p** or
+**1080p** has the server convert them to that size while they play (far less to send,
 so fewer stalls over Wi-Fi, and 4K videos start quickly; 480p is all a CRT
 shows), **Original** streams the file as it is, and **Same as Jellyfin**
-(the default) follows the Jellyfin module's **Video Quality**. A changed
+(the default) follows the Jellyfin module's **Video Quality** (480p unless
+changed; Plex's Video Quality likewise defaults to 2 Mbps / 480p, and
+720p / 1080p suit an HD screen on HDMI). While a program plays, the info
+card's **QUALITY** button (Up) steps it 480P → 720P → 1080P → ORIGINAL and
+tunes in again at the same spot; the guide goes back to the setting the next
+time it opens. The Jellyfin and Plex players have the same **QUALITY** button
+in their menu (Up / Down while playing): it starts at the module's Video
+Quality, steps 480P → 720P → 1080P → DIRECT, carries on from the same point,
+and lasts until you leave the player (next episodes included). A changed
 setting applies the next time the guide opens. Streamed programs buffer 5
 seconds before carrying on after a stall (rather than stopping again and
 again), and `install-from-source.sh` turns off the Pi's Wi-Fi power saving,

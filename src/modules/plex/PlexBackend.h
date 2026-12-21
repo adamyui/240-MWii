@@ -106,6 +106,10 @@ public:
     // Emits nextEpisodeReady (the same signal autoplay and shuffle cards use), so
     // the Player advances a queue with the machinery it already has.
     Q_INVOKABLE void load_queue_item(const QString &ratingKey);
+    // 240-MWii: the player's QUALITY button (see PlexBackend.cpp).
+    Q_INVOKABLE void set_session_quality(const QString &quality);
+    Q_INVOKABLE QString next_session_quality();   // steps it, returns the new one
+    Q_INVOKABLE QString quality_label() const;    // "480P" ... "DIRECT", for the OSC
     Q_INVOKABLE void request_transcode(const QString &ratingKey, const QString &partKey,
                                        const QString &sessionId,
                                        const QString &audioId, const QString &subtitleId,
@@ -317,6 +321,7 @@ private:
     // and m_liveDurationMs identify the airing, m_liveSessionId ties the timeline to
     // the transcode session, and m_liveStartedMs gives the keep-alive an advancing
     // playback time.
+    QString m_sessionQuality;    // QUALITY button choice while a player is open
     QString m_liveDvrId;
     QString m_liveTimelineKey;
     QString m_liveRatingKey;
