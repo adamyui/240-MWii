@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QDate>
 #include <QObject>
 #include <QHash>
 #include <QJsonArray>
@@ -84,7 +85,12 @@ public:
 
     // 240-MWii: throw away every channel's schedule and deal new random ones
     // (today's included). The new seed is saved, so it survives restarts.
-    Q_INVOKABLE void reroll();
+    // noCommercials: the new schedules have no bumpers and no time slots:
+    // each channel's videos play back to back (same picking rules: never the
+    // same show twice in a row, a show's episodes in order). Saved too; a
+    // normal re-roll goes back to schedules with commercials.
+    Q_INVOKABLE void reroll(bool noCommercials = false);
+    Q_INVOKABLE bool noCommercials() const { return m_noAds; }
 
     // Guide music: plays while the guide grid is up, stops before a channel
     // plays (the sound card can only be opened by one player at a time).
@@ -174,6 +180,14 @@ public:
         bool block = false;    // part of a shorts block
         qint64 seek = 0;       // where in the file this airing starts (second half)
     };
+    // No-commercials schedules run on from one day into the next: where the
+    // day before left off (the end of its last video, often after midnight),
+    // its last show, and each show's next episode.
+    struct ChainState {
+        qint64 end = 0;
+        QString lastShow;
+        QHash<QString, int> nextEp;   // show → index of its next episode
+    };
 private:
 
     QString resolveRoot() const;
@@ -193,7 +207,12 @@ private:
     QStringList cropArgs(const QStringList &ranges) const;
     // By value (implicitly shared): a later call may rehash m_days.
     QVector<Airing> daySchedule(int channel, qint64 atMs);
-    QVector<Airing> buildDay(int channel, qint64 dayStart, qint64 dayEnd) const;
+    // in (no-commercials mode): the state the day starts from; its videos
+    // then play back to back from in->end, and *endState gets where it ends.
+    QVector<Airing> buildDay(int channel, qint64 dayStart, qint64 dayEnd,
+                             const ChainState *in = nullptr,
+                             ChainState *endState = nullptr) const;
+    ChainState chainStateAt(int channel, const QDate &day);   // no-commercials only
     int findAiring(const QVector<Airing> &day, qint64 atMs) const;
     QString showTitle(int video) const;
     void programText(const QVector<Airing> &day, int first, int last,
@@ -241,6 +260,9 @@ private:
 
     QHash<QString, QVector<Airing>> m_days;   // "channel|yyyy-MM-dd" → schedule
     QString m_rerollSeed;   // mixed into every day's seed; "" until the first re-roll
+    bool m_noAds = false;   // no-commercials schedules (tv_guide_no_ads.txt)
+    QDate m_noAdsAnchor;    // the day they were rolled: the chain starts there at midnight
+    QHash<QString, ChainState> m_chain;   // "channel|yyyy-MM-dd" → state at that day's start
 
     QHash<QString, QVector<Source>> m_sources;   // channel name → sources
     QSet<QString> m_cableChannels;               // channels timed cable-style

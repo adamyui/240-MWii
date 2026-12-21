@@ -701,10 +701,13 @@ void InputManager::handleButton(SDL_JoystickID which, Uint8 button, bool pressed
     if (a == Action::None)
         return;
     noteActiveController(which);
-    if (pressed)
+    if (pressed) {
+        if (a == Action::Move) m_moveLabel = labelForButton(button);
         pressAction(a);
-    else
+        m_moveLabel.clear();
+    } else {
         releaseAction(a);
+    }
 }
 
 void InputManager::handleAxis(SDL_JoystickID which, Uint8 axis, Sint16 value) {
@@ -816,7 +819,8 @@ void InputManager::deliverPress(Action a, bool autoRepeat) {
         return;
     }
     if (windowActive()) {
-        postKey(qtKeyForAction(a), QEvent::KeyPress, autoRepeat);
+        postKey(qtKeyForAction(a), QEvent::KeyPress, autoRepeat,
+                a == Action::Move ? m_moveLabel : QString());
     } else {
         const QString key = mpvKeyForAction(a);
         if (!key.isEmpty())
@@ -855,13 +859,13 @@ bool InputManager::windowActive() const {
 // delivers posted key events to the window's activeFocusItem even when the
 // window has no OS-level focus, which is exactly the state during fullscreen
 // mpv playback on macOS.
-void InputManager::postKey(int qtKey, QEvent::Type type, bool autoRepeat) {
+void InputManager::postKey(int qtKey, QEvent::Type type, bool autoRepeat, const QString &text) {
     if (!m_window)
         return;
     QCoreApplication::postEvent(
         m_window,
         new QKeyEvent(type, qtKey, Qt::NoModifier,
-                      kSyntheticScanCode, 0, 0, QString(), autoRepeat));
+                      kSyntheticScanCode, 0, 0, text, autoRepeat));
 }
 
 int InputManager::qtKeyForAction(Action a) {
@@ -1175,6 +1179,9 @@ void InputManager::updateHints() {
     h["select"]     = QStringLiteral("[ENTER]");
     h["play_pause"] = QStringLiteral("[SPACE]");
     h["move"]       = QStringLiteral("[M]");
+    // 240-MWii: the second Move button (Y when move is X), for prompts that
+    // treat the two differently; N on a keyboard.
+    h["move_alt"]   = QStringLiteral("[N]");
 
     if (m_lastInputDevice == QStringLiteral("gamepad")) {
         const auto buttonLabel = [this](Action a) -> QString {
@@ -1192,6 +1199,14 @@ void InputManager::updateHints() {
         const QString playPause = buttonLabel(Action::PlayPause);
         const QString move = buttonLabel(Action::Move);
         if (!move.isEmpty())      h["move"]       = move;
+        for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX; ++b) {
+            if (m_buttonMap.value(b, Action::None) != Action::Move) continue;
+            const QString label = labelForButton(b);
+            if (!label.isEmpty() && "[" + label + "]" != move) {
+                h["move_alt"] = "[" + label + "]";
+                break;
+            }
+        }
         if (!back.isEmpty())      h["back"]       = back;
         if (!select.isEmpty())    h["select"]     = select;
         if (!playPause.isEmpty()) h["play_pause"] = playPause;

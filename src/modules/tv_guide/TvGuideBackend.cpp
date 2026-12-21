@@ -43,6 +43,11 @@ TvGuideBackend::TvGuideBackend(const QString &appRoot, const QString &dataRoot, 
     QFile f(m_dataRoot + "/tv_guide_reroll.txt");
     if (f.open(QIODevice::ReadOnly))
         m_rerollSeed = QString::fromUtf8(f.readAll()).trimmed();
+    QFile na(m_dataRoot + "/tv_guide_no_ads.txt");
+    if (na.open(QIODevice::ReadOnly)) {
+        m_noAdsAnchor = QDate::fromString(QString::fromUtf8(na.readAll()).trimmed(), Qt::ISODate);
+        m_noAds = m_noAdsAnchor.isValid();
+    }
 }
 
 TvGuideBackend::~TvGuideBackend() {
@@ -147,6 +152,7 @@ void TvGuideBackend::start() {
     m_videos.clear();
     m_channels.clear();
     m_days.clear();
+    m_chain.clear();
     m_probeQueue.clear();
     loadCache();
 
@@ -325,6 +331,7 @@ void TvGuideBackend::finishScan() {
     }
     m_channels = kept;
     m_days.clear();
+    m_chain.clear();
     m_ready = !m_channels.isEmpty();
     startCropScan();
     emit readyChanged();
@@ -468,7 +475,8 @@ static quint32 stableSeed(const QString &s) {
 }
 
 QVector<TvGuideBackend::Airing>
-TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
+TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd,
+                         const ChainState *in, ChainState *endState) const {
     QVector<Airing> out;
     const QVector<int> &pool = m_channels[channel].videos;
     const QVector<int> &fillPool = m_channels[channel].bumpers;
@@ -582,6 +590,38 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
         nextEp[s] = (posInShow.value(v) + 1) % int(episodes[s].size());
         lastShow = s;
     };
+    // No commercials: the videos back to back, from where yesterday's last
+    // one ended, carrying on each show's episodes and never repeating the
+    // show that ended yesterday. No slots, no bumpers, no blocks: the last
+    // video may run past midnight (tomorrow starts when it ends).
+    if (in) {
+        for (int s = 0; s < episodes.size(); ++s) {
+            const QString name = m_videos[episodes[s].first()].show;
+            const auto it = in->nextEp.constFind(name);
+            if (it != in->nextEp.constEnd())
+                nextEp[s] = it.value() % int(episodes[s].size());
+            if (name == in->lastShow) lastShow = s;
+        }
+        qint64 t = std::max(in->end, dayStart);
+        int g = 0;
+        while (t < dayEnd) {
+            fillingAt = t;
+            const int v = next();
+            aired(v);
+            const qint64 dur = m_videos[v].durMs;
+            out.append(Airing{ t, t + dur, t + dur, v, g++, false, false });
+            t += dur;
+        }
+        if (endState) {
+            endState->end = t;
+            endState->lastShow = lastShow >= 0 ? m_videos[episodes[lastShow].first()].show : QString();
+            endState->nextEp.clear();
+            for (int s = 0; s < episodes.size(); ++s)
+                endState->nextEp.insert(m_videos[episodes[s].first()].show, nextEp[s]);
+        }
+        return out;
+    }
+
     // A program's slot: up to the next half-hour mark, or cable-style its
     // length plus about a quarter for ads, rounded up to 5 minutes.
     const bool cable = m_cableChannels.contains(m_channels[channel].name);
@@ -861,7 +901,7 @@ TvGuideBackend::buildDay(int channel, qint64 dayStart, qint64 dayEnd) const {
     return out;
 }
 
-void TvGuideBackend::reroll() {
+void TvGuideBackend::reroll(bool noCommercials) {
     QString seed;
     do seed = QString::number(QRandomGenerator::global()->generate());
     while (seed == m_rerollSeed);
@@ -869,18 +909,65 @@ void TvGuideBackend::reroll() {
     QFile f(m_dataRoot + "/tv_guide_reroll.txt");
     if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
         f.write(seed.toUtf8());
+    m_noAds = noCommercials;
+    QFile na(m_dataRoot + "/tv_guide_no_ads.txt");
+    if (m_noAds) {
+        m_noAdsAnchor = QDate::currentDate();
+        if (na.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            na.write(m_noAdsAnchor.toString(Qt::ISODate).toUtf8());
+    } else {
+        m_noAdsAnchor = QDate();
+        na.remove();
+    }
+    qInfo("[TvGuide] re-rolled%s", m_noAds ? " (no commercials)" : "");
     m_days.clear();
+    m_chain.clear();
+}
+
+static QString dayKey(int channel, const QDate &d) {
+    return QString::number(channel) + QLatin1Char('|') + d.toString(Qt::ISODate);
+}
+
+// Where a no-commercials day starts: the day it was rolled (or earlier)
+// starts fresh at midnight; each later day where the one before it ended.
+// Days are worked through from the last one known (once per session; the
+// states are kept, they're small).
+TvGuideBackend::ChainState TvGuideBackend::chainStateAt(int channel, const QDate &day) {
+    ChainState st;
+    st.end = day.startOfDay().toMSecsSinceEpoch();
+    if (!m_noAdsAnchor.isValid() || day <= m_noAdsAnchor) return st;
+    QDate from = day;
+    while (from > m_noAdsAnchor && !m_chain.contains(dayKey(channel, from)))
+        from = from.addDays(-1);
+    if (from > m_noAdsAnchor) st = m_chain.value(dayKey(channel, from));
+    else st.end = from.startOfDay().toMSecsSinceEpoch();
+    for (QDate x = from; x < day; x = x.addDays(1)) {
+        ChainState next;
+        buildDay(channel, x.startOfDay().toMSecsSinceEpoch(),
+                 x.addDays(1).startOfDay().toMSecsSinceEpoch(), &st, &next);
+        st = next;
+        m_chain.insert(dayKey(channel, x.addDays(1)), st);
+    }
+    return st;
 }
 
 QVector<TvGuideBackend::Airing> TvGuideBackend::daySchedule(int channel, qint64 atMs) {
     const QDate d = QDateTime::fromMSecsSinceEpoch(atMs).date();
-    const QString key = QString::number(channel) + QLatin1Char('|') + d.toString(Qt::ISODate);
+    const QString key = dayKey(channel, d);
     auto it = m_days.constFind(key);
     if (it != m_days.constEnd()) return it.value();
     if (m_days.size() > 32) m_days.clear();
     const qint64 dayStart = d.startOfDay().toMSecsSinceEpoch();
     const qint64 dayEnd   = d.addDays(1).startOfDay().toMSecsSinceEpoch();
-    const QVector<Airing> day = buildDay(channel, dayStart, dayEnd);
+    QVector<Airing> day;
+    if (m_noAds) {
+        const ChainState st = chainStateAt(channel, d);
+        ChainState next;
+        day = buildDay(channel, dayStart, dayEnd, &st, &next);
+        m_chain.insert(dayKey(channel, d.addDays(1)), next);
+    } else {
+        day = buildDay(channel, dayStart, dayEnd);
+    }
     m_days.insert(key, day);
     return day;
 }
@@ -940,8 +1027,15 @@ QVariantMap TvGuideBackend::airingAt(int channel, double atMsD) {
     r["valid"] = false;
     if (!m_ready || channel < 0 || channel >= m_channels.size()) return r;
     const qint64 at = qint64(atMsD);
-    const QVector<Airing> day = daySchedule(channel, at);
-    const int i = findAiring(day, at);
+    QVector<Airing> day = daySchedule(channel, at);
+    int i = findAiring(day, at);
+    if (i < 0 && m_noAds) {
+        // Just after midnight with no commercials: yesterday's last video
+        // may still be on.
+        const QDate d = QDateTime::fromMSecsSinceEpoch(at).date().addDays(-1);
+        day = daySchedule(channel, d.startOfDay().toMSecsSinceEpoch());
+        i = findAiring(day, at);
+    }
     if (i < 0) return r;
     const Airing a = day[i];
     const Video &v = m_videos[a.video];
@@ -1059,6 +1153,8 @@ QVariantList TvGuideBackend::programs(int channel, double fromMsD, double toMsD)
     // The window can cross midnight: walk each day it touches. One program
     // per group (a video plus its bumpers, or a shorts block).
     QDate d = QDateTime::fromMSecsSinceEpoch(from).date();
+    // No commercials: the day before's last video can run past midnight.
+    if (m_noAds) d = d.addDays(-1);
     const QDate lastDay = QDateTime::fromMSecsSinceEpoch(to - 1).date();
     for (; d <= lastDay; d = d.addDays(1)) {
         const QVector<Airing> day = daySchedule(channel, d.startOfDay().toMSecsSinceEpoch());
@@ -1342,6 +1438,7 @@ void TvGuideBackend::setChannelStyle(const QString &channel, const QString &styl
     else m_cableChannels.remove(channel);
     saveSources();
     m_days.clear();                                // new slots from now on
+    m_chain.clear();
     m_ready = false;                               // rescanned next time the guide opens
 }
 

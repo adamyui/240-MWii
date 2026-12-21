@@ -534,8 +534,16 @@ By default it reads `<Local Files Media Directory>/TV Shows/TV Guide`. Use
   24 hours. The clock cell shows which day you're
   looking at; Left back to the start returns to now.
 - **Re-roll:** press **Move** (X / Y on a controller, M on a keyboard),
-  then again within 4 seconds, to deal every channel a new random
+  then again within 5 seconds, to deal every channel a new random
   schedule, today's included. The new schedule stays after a restart.
+- **Re-roll without commercials:** press **Move**, then the *other* Move
+  button (X then Y, or Y then X, on a controller; M then N on a keyboard).
+  Each channel's videos then play back to back, with no commercials and
+  no time slots, so programs start at odd times. The usual rules still
+  apply: never the same show twice in a row, and a show's episodes in
+  order (carrying on from one day to the next). The last video of the day
+  can run past midnight; the next day starts when it ends. A normal
+  re-roll brings the commercials back.
 - **Watching** joins the program at the point it's airing, like live TV,
   then continues with the schedule. Blank time shows STAND BY with a
   countdown to the next program. **Back** returns to the guide.

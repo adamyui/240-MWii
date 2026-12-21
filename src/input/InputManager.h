@@ -128,7 +128,7 @@ private:
     void beginPress(Action a);
     void releaseAction(Action a);
     void deliverPress(Action a, bool autoRepeat);
-    void postKey(int qtKey, QEvent::Type type, bool autoRepeat);
+    void postKey(int qtKey, QEvent::Type type, bool autoRepeat, const QString &text = QString());
     bool windowActive() const;
     void setLastInputDevice(const QString &device);
     void updateHints();
@@ -190,4 +190,8 @@ private:
 
     QString m_lastInputDevice = "keyboard";
     QVariantMap m_hints;
+    // 240-MWii: the printed label of the pad button behind the Move press
+    // being delivered ("X", "Y", …), sent as the key event's text so a view
+    // can tell the two Move buttons apart (the TV Guide's re-roll prompt).
+    QString m_moveLabel;
 };

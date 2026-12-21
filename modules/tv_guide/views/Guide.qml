@@ -5,7 +5,8 @@ import Components
 // time header for the next 90 minutes, and channel rows that scroll slowly
 // and endlessly. Up/Down pick a channel (scrolling pauses), Select watches it.
 // Left/Right look ahead in time (half an hour per press, up to 24 hours);
-// Move pressed twice re-rolls every channel's schedule.
+// Move pressed twice re-rolls every channel's schedule; the other Move
+// button (Y after X, N after M) re-rolls one with no commercials.
 FocusScope {
     id: guideRoot
 
@@ -116,24 +117,34 @@ FocusScope {
         pauseScroll()
     }
 
-    // First press asks, a second one within 4 s re-rolls.
+    // First press asks. Within 5 s, the same button again re-rolls; the other
+    // Move button (Y after X, X after Y; N after M) re-rolls with no
+    // commercials: each channel's videos back to back. `label` is the button
+    // pressed, as "[X]".
     property bool rerollArmed: false
+    property string rerollLabel: ""
     property string banner: ""
-    function rerollPressed() {
+    function rerollPressed(label) {
         if (loading || channels.length === 0) return
         if (!rerollArmed) {
+            if (label === "[N]") return          // N only answers the prompt
+            var alt = label === "[M]" ? "[N]"
+                    : label === root.hints.move ? root.hints.move_alt : root.hints.move
             rerollArmed = true
-            banner = "PRESS " + root.hints.move + " AGAIN FOR A NEW SCHEDULE"
-            bannerTimer.interval = 4000
+            rerollLabel = label
+            banner = "PRESS " + label + " AGAIN FOR A NEW SCHEDULE\n"
+                   + "PRESS " + alt + " FOR ONE WITH NO COMMERCIALS"
+            bannerTimer.interval = 5000
             bannerTimer.restart()
             return
         }
         rerollArmed = false
-        tvGuideBackend.reroll()
+        var noAds = label !== rerollLabel
+        tvGuideBackend.reroll(noAds)
         refreshPrograms()
         previewUrl = ""
         previewDelay.restart()
-        banner = "NEW SCHEDULE!"
+        banner = noAds ? "NEW SCHEDULE - NO COMMERCIALS!" : "NEW SCHEDULE!"
         bannerTimer.interval = 2000
         bannerTimer.restart()
     }
@@ -260,8 +271,14 @@ FocusScope {
             event.accepted = true
             return
         }
-        if (event.key === Qt.Key_Menu || event.key === Qt.Key_M) {
-            if (!event.isAutoRepeat) rerollPressed()
+        if (event.key === Qt.Key_Menu || event.key === Qt.Key_M || event.key === Qt.Key_N) {
+            // A pad's Move press carries its button's printed label as text
+            // ("X" / "Y"); a remote's Menu key has none.
+            var label = event.key === Qt.Key_M ? "[M]"
+                      : event.key === Qt.Key_N ? "[N]"
+                      : event.text !== "" ? "[" + event.text.toUpperCase() + "]"
+                      : root.hints.move
+            if (!event.isAutoRepeat) rerollPressed(label)
             event.accepted = true
             return
         }
@@ -567,6 +584,7 @@ FocusScope {
         Text {
             id: bannerText
             anchors.centerIn: parent
+            horizontalAlignment: Text.AlignHCenter
             text: guideRoot.banner
             color: root.primaryColor
             font.family: root.globalFont
