@@ -274,6 +274,10 @@ void MpvController::loadAndPlay(const QString &url, float startSeconds,
         const QStringList colors = screensaverColors();
         if (!colors.isEmpty())
             scriptOpts << QStringLiteral("screensaver_colors=") + colors.join(QLatin1Char('/'));
+        // Screen Saver Style STARFIELD: pixel stars instead of the logos.
+        if (m_appCore && m_appCore->get_setting(QString(), "screensaver_style").toString()
+                             == QLatin1String("STARFIELD"))
+            scriptOpts << QStringLiteral("screensaver_style=starfield");
     }
     // Tell the OSC scripts to hide their CROP button on decode paths where
     // --panscan would blank the video (Pi 3 overlay path, 1080p Playback ON).

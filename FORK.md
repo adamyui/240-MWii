@@ -117,6 +117,17 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   other way, passing through until it's clear).
   T-120's black text is skipped, since it wouldn't show on the black screen.
   It applies to both the menu screen saver and the paused-video one.
+- **Starfield screen saver.** *Settings > Screen Saver Style > STARFIELD*:
+  flying through space, with chunky pixel stars coming out of the middle of
+  the screen and growing as they pass. It starts with a few white stars;
+  after 20 seconds more stars and colors (blue, pink, yellow, green) come
+  in, until the field is full at 2 minutes. Colored stars change color
+  every few seconds. With the TV Guide's music playing behind the menu
+  screen saver, a spike in its volume switches every colored star to the
+  next color at once and gives a short burst of speed (the music's mpv
+  measures its loudness with an astats filter, asked over its IPC socket).
+  A paused video has no sound, so there the colors just change on their
+  own.
 
 ## How it works
 

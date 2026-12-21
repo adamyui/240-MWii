@@ -28,6 +28,7 @@
 #include <QUuid>
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 static const char *kModuleId = "com.240mp.tv_guide";
@@ -1910,7 +1911,10 @@ void TvGuideBackend::playMusic(const QStringList &files, const QStringList &yout
             std::swap(entries[i], entries[int(rng->bounded(quint32(i + 1)))]);
     }
     QStringList args{ "--no-video", "--loop-playlist=inf", "--no-terminal", "--really-quiet",
-                      "--prefetch-playlist=yes", "--ytdl-format=bestaudio/best" };
+                      "--prefetch-playlist=yes", "--ytdl-format=bestaudio/best",
+                      // Measures loudness for the STARFIELD screen saver
+                      // (af-metadata/ssviz); doesn't change the sound.
+                      "--af-append=@ssviz:lavfi=[astats=metadata=1:reset=1]" };
     args << QStringLiteral("--volume=") + QString::number(musicVolume());
     // IPC for volume / skip while it plays.
     const QString sock = QDir::tempPath() + QStringLiteral("/240mp-guide-music.sock");
@@ -1929,6 +1933,8 @@ void TvGuideBackend::playMusic(const QStringList &files, const QStringList &yout
 
 void TvGuideBackend::stopMusic() {
     ++m_musicSerial;
+    m_musicIpcBuf.clear();
+    setMusicLevel(0);
     if (m_musicIpc) {
         m_musicIpc->disconnect(this);
         m_musicIpc->abort();
@@ -1975,6 +1981,58 @@ int TvGuideBackend::musicVolume() {
     return m_musicVolume;
 }
 
+void TvGuideBackend::setMusicLevel(double level) {
+    if (qFuzzyCompare(level + 1.0, m_musicLevel + 1.0)) return;
+    m_musicLevel = level;
+    emit musicLevelChanged();
+}
+
+static constexpr int kLevelRequestId = 7701;
+
+void TvGuideBackend::setMusicLevelWanted(bool wanted) {
+    m_levelWanted = wanted;
+    if (!m_levelTimer) {
+        m_levelTimer = new QTimer(this);
+        m_levelTimer->setInterval(70);
+        connect(m_levelTimer, &QTimer::timeout, this, [this]() {
+            if (!m_musicIpc || m_musicIpc->state() != QLocalSocket::ConnectedState) {
+                setMusicLevel(0);
+                return;
+            }
+            m_musicIpc->write(QJsonDocument(QJsonObject{
+                { "command", QJsonArray{ "get_property", "af-metadata/ssviz" } },
+                { "request_id", kLevelRequestId } }).toJson(QJsonDocument::Compact) + '\n');
+            m_musicIpc->flush();
+        });
+    }
+    if (wanted) {
+        m_levelTimer->start();
+    } else {
+        m_levelTimer->stop();
+        setMusicLevel(0);
+    }
+}
+
+// mpv's replies, one JSON object per line. The level reply's data is the
+// filter's metadata, e.g. { "lavfi.astats.Overall.RMS_level": "-23.5" } (dB,
+// "-inf" in silence).
+void TvGuideBackend::readMusicIpc() {
+    if (!m_musicIpc) return;
+    m_musicIpcBuf += m_musicIpc->readAll();
+    if (m_musicIpcBuf.size() > 65536) m_musicIpcBuf.clear();   // never a reply that big
+    for (int nl; (nl = int(m_musicIpcBuf.indexOf('\n'))) >= 0; ) {
+        const QByteArray line = m_musicIpcBuf.left(nl);
+        m_musicIpcBuf.remove(0, nl + 1);
+        if (!m_levelWanted || !line.contains("request_id")) continue;
+        const QJsonObject o = QJsonDocument::fromJson(line).object();
+        if (o.value("request_id").toInt() != kLevelRequestId) continue;
+        bool ok = false;
+        const double db = o.value("data").toObject()
+                              .value("lavfi.astats.Overall.RMS_level").toString().toDouble(&ok);
+        setMusicLevel(ok ? std::clamp(std::pow(10.0, db / 20.0), 0.0, 1.0) : 0.0);
+    }
+}
+
 int TvGuideBackend::musicVolumeStep(int delta) {
     m_musicVolume = std::clamp(musicVolume() + delta, 0, 100);
     QFile f(m_dataRoot + "/tv_guide_music_volume.txt");
@@ -1999,10 +2057,8 @@ void TvGuideBackend::connectMusicIpc(int serial, int attempt) {
     if (serial != m_musicSerial || !m_music || m_music->state() == QProcess::NotRunning) return;
     if (!m_musicIpc) {
         m_musicIpc = new QLocalSocket(this);
-        // Replies aren't needed: read and drop them so they don't pile up.
-        connect(m_musicIpc, &QLocalSocket::readyRead, this, [this]() {
-            if (m_musicIpc) m_musicIpc->readAll();
-        });
+        // Replies: only the music level is read; the rest are dropped.
+        connect(m_musicIpc, &QLocalSocket::readyRead, this, &TvGuideBackend::readMusicIpc);
     }
     if (m_musicIpc->state() == QLocalSocket::ConnectedState) return;
     m_musicIpc->abort();

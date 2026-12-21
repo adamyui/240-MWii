@@ -36,6 +36,70 @@ for hex in string.gmatch(mp.get_opt("screensaver_colors") or "", "[^/]+") do
 end
 local start_t = 0   -- activation time, for the splits
 
+-- ─── STARFIELD ───────────────────────────────────────────────────────────────
+-- Screen Saver Style STARFIELD (screensaver_style=starfield): flying through
+-- pixel stars, as in Main.qml. Stars sit on a grid of 240 lines, so each is a
+-- chunky pixel (bigger as it gets close). A few white stars at first; from
+-- STAR_CALM s more stars and colors come in, full at STAR_FULL s. Colored
+-- stars change color every few seconds. (A paused video makes no sound, so
+-- there's nothing for the colors to follow here.)
+local STARFIELD = (mp.get_opt("screensaver_style") or "") == "starfield"
+local STAR_LINES = 240
+local STAR_FEW, STAR_MAX = 14, 320
+local STAR_CALM, STAR_FULL = 20.0, 120.0
+-- white, blue, pink, yellow, green as ASS BBGGRR
+local STAR_COLORS = { "FFFFFF", "FFB45A", "D85AFF", "5AE4FF", "7EFF5A" }
+-- alpha by size (1, 2, 3 grid pixels): far stars dimmer
+local STAR_ALPHA = { "60", "00", "00" }
+local stars = {}
+local star_t = 0    -- seconds since activation
+
+local function star_growth()
+    return math.max(0, math.min(1, (star_t - STAR_CALM) / (STAR_FULL - STAR_CALM)))
+end
+
+local function star_spawn(s, anywhere)
+    s.x = math.random() * 2 - 1
+    s.y = math.random() * 2 - 1
+    s.z = anywhere and (0.2 + math.random() * 0.8) or (0.9 + math.random() * 0.1)
+    s.c = (math.random() < star_growth() * 0.85) and math.random(2, 5) or 1
+    s.next = star_t + 2 + math.random() * 4
+end
+
+local function star_start()
+    star_t = 0
+    stars = {}
+    for i = 1, STAR_FEW do
+        stars[i] = {}
+        star_spawn(stars[i], true)
+    end
+end
+
+local function star_step(dt)
+    star_t = star_t + dt
+    local g = star_growth()
+    local want = math.floor(STAR_FEW + (STAR_MAX - STAR_FEW) * g * g + 0.5)
+    while #stars < want do
+        local s = {}
+        star_spawn(s, false)
+        stars[#stars + 1] = s
+    end
+    local speed = 0.22 + 0.12 * g
+    for _, s in ipairs(stars) do
+        s.z = s.z - speed * dt
+        if s.z <= 0.02 or math.abs(s.x / s.z) > 1 or math.abs(s.y / s.z) > 1 then
+            star_spawn(s, false)
+        elseif star_t >= s.next then
+            s.next = star_t + 2 + math.random() * 4
+            if s.c > 1 then
+                s.c = math.random(2, 5)
+            elseif math.random() < g * 0.5 then
+                s.c = math.random(2, 5)
+            end
+        end
+    end
+end
+
 -- A logo's color (its palette index ci) as an ASS &HBBGGRR& value.
 local function logo_color(l)
     if #COLORS == 0 then return "FFFFFF" end
@@ -153,6 +217,39 @@ local function draw_frame(w, h)
     overlay:update()
 end
 
+-- Stars as squares on the 240-line grid: one ASS event per color and size,
+-- so a full field is 15 drawings, not hundreds.
+local function draw_stars(w, h)
+    draw_background(w, h)
+    local px = math.max(1, math.floor(h / STAR_LINES))
+    local gw, gh = math.floor(w / px), math.floor(h / px)
+    local cx, cy = gw / 2, gh / 2
+    local paths = {}
+    for _, s in ipairs(stars) do
+        local near = 1 - s.z
+        local size = (near > 0.75) and 3 or ((near > 0.4) and 2 or 1)
+        local gx = math.floor(cx + s.x / s.z * cx) - math.floor(size / 2)
+        local gy = math.floor(cy + s.y / s.z * cy) - math.floor(size / 2)
+        local x0, y0, d = gx * px, gy * px, size * px
+        local key = s.c * 10 + size
+        local p = paths[key]
+        if not p then p = {}; paths[key] = p end
+        p[#p + 1] = string.format("m %d %d l %d %d l %d %d l %d %d",
+            x0, y0, x0 + d, y0, x0 + d, y0 + d, x0, y0 + d)
+    end
+    local a = assdraw.ass_new()
+    for key, p in pairs(paths) do
+        local c, size = math.floor(key / 10), key % 10
+        a:new_event()
+        a:append(string.format("{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H%s&\\p1}%s{\\p0}",
+            STAR_COLORS[c], STAR_ALPHA[size], table.concat(p, " ")))
+    end
+    overlay.res_x = w
+    overlay.res_y = h
+    overlay.data  = a.text
+    overlay:update()
+end
+
 -- ─── key bindings ─────────────────────────────────────────────────────────────
 -- Any key a user would press while interacting with mpv playback should wake
 -- the screen saver, matching the menu-side overlay's "any key dismisses"
@@ -176,6 +273,17 @@ activate = function()
     local ww, wh = mp.get_osd_size()
     if ww == 0 then ww = 640 end
     if wh == 0 then wh = 480 end
+
+    if STARFIELD then
+        star_start()
+        last_t = mp.get_time()
+        for _, k in ipairs(DISMISS_KEYS) do
+            mp.add_forced_key_binding(k, "ss-dismiss-" .. k, dismiss)
+        end
+        draw_stars(ww, wh)
+        anim_timer:resume()
+        return
+    end
 
     local ts = (ww * TAPE_WIDTH) / LOGO_UNITS_W
     shapes.tape = { w = LOGO_UNITS_W * ts, h = LOGO_UNITS_H * ts,
@@ -243,6 +351,12 @@ anim_timer = mp.add_periodic_timer(0.016, function()
     local now = mp.get_time()
     local step = math.min(math.max(now - last_t, 0), MAX_STEP) * 60
     last_t = now
+
+    if STARFIELD then
+        star_step(step / 60)
+        draw_stars(ww, wh)
+        return
+    end
 
     -- COLOR: the newest logo splits every SPLIT_SEC — the new one starts on
     -- top of it heading the other way horizontally (as in Main.qml).

@@ -163,6 +163,7 @@ Window {
                 root.pointerEnabled = (value !== "ORIGINAL")
             } else if (key === "screensaver_style") {
                 root.screenSaverColor = (value === "COLOR")
+                root.screenSaverStars = (value === "STARFIELD")
             } else if (key === "screensaver_timeout") {
                 var sec = parseInt(value)
                 if (sec > 0) {
@@ -211,6 +212,7 @@ Window {
         // saved setting is applied (live changes land in onAppSettingChanged above,
         // mirroring color_scheme). parseInt("OFF") is NaN, so OFF stays disabled.
         root.screenSaverColor = (cfg.app && cfg.app.screensaver_style) === "COLOR"
+        root.screenSaverStars = (cfg.app && cfg.app.screensaver_style) === "STARFIELD"
         var ssSec = parseInt(cfg.app && cfg.app.screensaver_timeout)
         if (ssSec > 0) {
             idleTracker.threshold = ssSec
@@ -441,6 +443,8 @@ Window {
     // Screen Saver Style COLOR: the tape logo fades through every theme's text
     // (primary) color instead of staying white.
     property bool screenSaverColor: false
+    // Screen Saver Style STARFIELD: flying through pixel stars instead of logos.
+    property bool screenSaverStars: false
 
     // Every theme's text color, built-ins plus custom ones, in theme order and
     // de-duplicated. Near-black text (T-120's) is skipped: it would vanish on
@@ -608,7 +612,8 @@ Window {
                 if (!screenSaverActive) {
                     root.knobItem = null
                     root.knobGrid = null
-                    screenSaverOverlay.startLogos()
+                    if (root.screenSaverStars) starField.start()
+                    else screenSaverOverlay.startLogos()
                     screenSaverActive = true
                     screenSaverOverlay.forceActiveFocus()
                 }
@@ -640,7 +645,7 @@ Window {
 
             Item {
                 id: logo
-                visible: index < screenSaverOverlay.logoCount
+                visible: index < screenSaverOverlay.logoCount && !root.screenSaverStars
                 width: logoImg.width
                 height: logoImg.height
 
@@ -710,7 +715,7 @@ Window {
         Timer {
             interval: screenSaverOverlay.splitMs
             repeat: true
-            running: screenSaverActive && root.screenSaverColor
+            running: screenSaverActive && root.screenSaverColor && !root.screenSaverStars
                      && screenSaverOverlay.logoCount < screenSaverOverlay.maxLogos
             onTriggered: {
                 var o = screenSaverOverlay
@@ -733,7 +738,7 @@ Window {
         // stutters). Speeds are pixels per 1/60 s, scaled by the frame's time
         // so a slow frame doesn't slow the logos down.
         FrameAnimation {
-            running: screenSaverActive
+            running: screenSaverActive && !root.screenSaverStars
             onTriggered: {
                 var step = Math.min(Math.max(frameTime, 0), 0.1) * 60
                 var W = screenSaverOverlay.width, H = screenSaverOverlay.height
@@ -821,6 +826,158 @@ Window {
                     // COLOR: next theme text color on every bounce, off an
                     // edge or another logo (several at once count once).
                     if (hits[k] && root.screenSaverColor) m.setTint(m.tintIdx + 1)
+                }
+            }
+        }
+
+        // ── STARFIELD ──────────────────────────────────────────────────────
+        // Flying through space: pixel stars come at the viewer from the
+        // middle of the screen. Drawn at 240 lines and scaled up unsmoothed,
+        // so every star is a chunky pixel (bigger as it gets close). It starts
+        // with a few white stars; from 20 s on, more stars and more colors
+        // (blue, pink, yellow, green) come in, until the field is full at
+        // 2 minutes. Colored stars change color every few seconds. With the
+        // TV Guide's music playing, a spike in its volume changes every
+        // colored star at once and gives a short burst of speed.
+        Item {
+            id: starField
+            anchors.fill: parent
+            visible: root.screenSaverStars
+
+            readonly property int lowH: 240
+            readonly property int lowW: Math.max(1, Math.round(lowH * width / Math.max(1, height)))
+            readonly property var palette: ["#FFFFFF", "#5AB4FF", "#FF5AD8", "#FFE45A", "#5AFF7E"]
+            readonly property int fewStars: 14
+            readonly property int maxStars: 320
+            readonly property real calmSec: 20      // only a few white stars until then
+            readonly property real fullSec: 120     // full field by then
+
+            property var stars: []
+            property real elapsed: 0
+            property real burst: 0          // extra speed after a music spike (decays)
+            property real avgLevel: 0       // the music's recent average loudness
+            property real lastSpike: -10
+
+            // 0 → 1 from calmSec to fullSec.
+            function growth() {
+                return Math.max(0, Math.min(1, (elapsed - calmSec) / (fullSec - calmSec)))
+            }
+            // A new star's color: white, or (more often as it grows) a color.
+            function pickColor() {
+                return Math.random() < growth() * 0.85 ? 1 + Math.floor(Math.random() * 4) : 0
+            }
+            // A star somewhere ahead: far away (or, at the start, anywhere).
+            function spawn(s, anywhere) {
+                s.x = Math.random() * 2 - 1
+                s.y = Math.random() * 2 - 1
+                s.z = anywhere ? 0.2 + Math.random() * 0.8 : 0.9 + Math.random() * 0.1
+                s.c = pickColor()
+                s.next = elapsed + 2 + Math.random() * 4
+            }
+            function start() {
+                elapsed = 0
+                burst = 0
+                avgLevel = 0
+                lastSpike = -10
+                var list = []
+                for (var i = 0; i < fewStars; i++) {
+                    var s = {}
+                    spawn(s, true)
+                    list.push(s)
+                }
+                stars = list
+                if (typeof tvGuideBackend !== "undefined" && tvGuideBackend)
+                    tvGuideBackend.setMusicLevelWanted(true)
+            }
+            Connections {
+                target: root
+                function onScreenSaverActiveChanged() {
+                    if (!root.screenSaverActive && typeof tvGuideBackend !== "undefined" && tvGuideBackend)
+                        tvGuideBackend.setMusicLevelWanted(false)
+                }
+            }
+
+            FrameAnimation {
+                running: screenSaverActive && root.screenSaverStars
+                onTriggered: {
+                    var f = starField
+                    var dt = Math.min(Math.max(frameTime, 0), 0.1)
+                    f.elapsed += dt
+                    var g = f.growth()
+
+                    // Music: a spike is a jump well above its recent average.
+                    var level = (typeof tvGuideBackend !== "undefined" && tvGuideBackend)
+                                ? tvGuideBackend.musicLevel : 0
+                    var spike = level > 0.03 && level > f.avgLevel * 1.7
+                                && f.elapsed - f.lastSpike > 0.25
+                    f.avgLevel += (level - f.avgLevel) * Math.min(1, dt * 1.5)
+                    if (spike) {
+                        f.lastSpike = f.elapsed
+                        f.burst = Math.min(1.2, f.burst + 0.6)
+                    }
+                    f.burst = Math.max(0, f.burst - dt * 1.5)
+
+                    // More stars as it grows (eased in, so it builds slowly).
+                    var want = Math.round(f.fewStars + (f.maxStars - f.fewStars) * g * g)
+                    var list = f.stars
+                    while (list.length < want) {
+                        var n = {}
+                        f.spawn(n, false)
+                        list.push(n)
+                    }
+
+                    // Fly: stars come closer (z → 0), a little faster as it
+                    // grows, faster still in a burst.
+                    var speed = (0.22 + 0.12 * g) * (1 + f.burst)
+                    for (var i = 0; i < list.length; i++) {
+                        var s = list[i]
+                        s.z -= speed * dt
+                        if (s.z <= 0.02 || Math.abs(s.x / s.z) > 1 || Math.abs(s.y / s.z) > 1) {
+                            f.spawn(s, false)
+                            continue
+                        }
+                        if (spike && s.c > 0) {
+                            s.c = s.c % 4 + 1                      // every colored star steps on
+                        } else if (f.elapsed >= s.next) {
+                            s.next = f.elapsed + 2 + Math.random() * 4
+                            if (s.c > 0) s.c = 1 + Math.floor(Math.random() * 4)
+                            else if (Math.random() < g * 0.5) s.c = 1 + Math.floor(Math.random() * 4)
+                        }
+                    }
+                    starCanvas.requestPaint()
+                }
+            }
+
+            Canvas {
+                id: starCanvas
+                width: starField.lowW
+                height: starField.lowH
+                smooth: false
+                antialiasing: false
+                transform: Scale {
+                    xScale: starField.width / Math.max(1, starCanvas.width)
+                    yScale: starField.height / Math.max(1, starCanvas.height)
+                }
+                onPaint: {
+                    var ctx = getContext("2d")
+                    ctx.globalAlpha = 1
+                    ctx.fillStyle = "#000000"
+                    ctx.fillRect(0, 0, width, height)
+                    var cx = width / 2, cy = height / 2
+                    var list = starField.stars, pal = starField.palette
+                    // One color at a time (fewer style changes).
+                    for (var c = 0; c < pal.length; c++) {
+                        ctx.fillStyle = pal[c]
+                        for (var i = 0; i < list.length; i++) {
+                            var s = list[i]
+                            if (s.c !== c) continue
+                            var near = 1 - s.z
+                            var size = near > 0.75 ? 3 : near > 0.4 ? 2 : 1
+                            ctx.globalAlpha = Math.min(1, 0.6 + near * 1.2)
+                            ctx.fillRect(Math.floor(cx + s.x / s.z * cx) - (size >> 1),
+                                         Math.floor(cy + s.y / s.z * cy) - (size >> 1), size, size)
+                        }
+                    }
                 }
             }
         }

@@ -212,14 +212,15 @@ FocusScope {
         })
 
         // SCREEN SAVER STYLE: the bouncing tape logo in white (CLASSIC) or
-        // fading through every theme's text color (COLOR).
+        // fading through every theme's text color (COLOR), or flying through
+        // pixel stars (STARFIELD).
         items.push({
             type: "list_single",
             key: "screensaver_style",
             label: "Screen Saver Style",
-            options: ["CLASSIC", "COLOR"],
+            options: ["CLASSIC", "COLOR", "STARFIELD"],
             value: appSettings["screensaver_style"] || "CLASSIC",
-            description: "[CLASSIC] White tape logo  [COLOR] Fades through every theme's text color",
+            description: "[CLASSIC] White tape logo  [COLOR] Fades through every theme's text color\n[STARFIELD] Fly through colored pixel stars (they follow the TV Guide music)",
             moduleId: ""
         })
 

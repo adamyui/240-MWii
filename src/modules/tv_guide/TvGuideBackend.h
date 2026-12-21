@@ -14,6 +14,7 @@
 
 class QLocalSocket;
 class QProcess;
+class QTimer;
 class QNetworkAccessManager;
 class QNetworkRequest;
 class QUrl;
@@ -60,12 +61,18 @@ class QUrl;
 class TvGuideBackend : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool ready READ ready NOTIFY readyChanged)
+    // 240-MWii: how loud the guide music is right now (RMS, 0–1; 0 when none
+    // plays), for the STARFIELD screen saver. Only measured while wanted.
+    Q_PROPERTY(double musicLevel READ musicLevel NOTIFY musicLevelChanged)
 public:
     explicit TvGuideBackend(const QString &appRoot, const QString &dataRoot,
                             QObject *parent = nullptr);
     ~TvGuideBackend() override;
 
     bool ready() const { return m_ready; }
+    double musicLevel() const { return m_musicLevel; }
+    // The STARFIELD screen saver turns this on while it shows.
+    Q_INVOKABLE void setMusicLevelWanted(bool wanted);
 
     // (Re)scan the folder and probe new files; emits scanProgress, then
     // readyChanged (or errorOccurred). Cheap when nothing changed.
@@ -144,6 +151,7 @@ public slots:
 
 signals:
     void readyChanged();
+    void musicLevelChanged();
     void scanProgress(int done, int total);
     void errorOccurred(const QString &message);
     void previewReady(int channel, const QString &url);
@@ -291,6 +299,14 @@ private:
     QProcess *m_music = nullptr;           // mpv, audio only
     QLocalSocket *m_musicIpc = nullptr;    // its IPC socket: volume, skip
     int m_musicVolume = -1;                // -1 until loaded
+    // Music level: mpv's astats filter (@ssviz) reports each audio frame's
+    // RMS; asked for over the IPC socket every ~70 ms while wanted.
+    bool m_levelWanted = false;
+    double m_musicLevel = 0;
+    QTimer *m_levelTimer = nullptr;
+    QByteArray m_musicIpcBuf;
+    void setMusicLevel(double level);
+    void readMusicIpc();
     int musicVolume();
     void connectMusicIpc(int serial, int attempt);
     void musicCommand(const QJsonArray &command);
