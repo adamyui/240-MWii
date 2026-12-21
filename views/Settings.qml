@@ -235,6 +235,18 @@ FocusScope {
             moduleId: ""
         })
 
+        // VCR DISPLAY ORIENTATION: which way up the OLED is drawn, to match how
+        // the box sits (oled-clock.py watches config.json for app.oled_orientation).
+        items.push({
+            type: "list_single",
+            key: "oled_orientation",
+            label: "VCR Display Orientation",
+            options: ["NORMAL", "FLIPPED"],
+            value: appSettings["oled_orientation"] === "FLIPPED" ? "FLIPPED" : "NORMAL",
+            description: "Turn the front-panel screen to match the box\n[NORMAL] Yellow strip at the bottom  [FLIPPED] Yellow strip on top",
+            moduleId: ""
+        })
+
         // HDMI RESOLUTION (240-MWii): the screen mode on HDMI, applied when
         // 240-MP starts (src/main.cpp), remembered per screen; videos play in
         // the same mode. Only shown on HDMI (the screen it applies to).

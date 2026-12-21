@@ -76,13 +76,29 @@ STATUS_FONT = font(12)     # "PLAY" / "PAUSE" / "BRIGHTNESS"
 COUNTER_FONT = font(16)    # "1:02:05"
 BANNER_FONT = font(34)     # "HDMI" / "CRT"
 
-# Screen layout (128x64, right side up in the enclosure, no rotation):
-# rows 0-15 are the yellow strip, rows 16-63 the blue area.
+# Screen layout (128x64). The panel's yellow strip is 16 rows along one long
+# edge; which edge ends up at the bottom depends on how the box sits, set in
+# 240-MP under Settings > VCR Display Orientation (app.oled_orientation):
+#   NORMAL   panel turned 180 degrees: blue rows 0-47 on top, yellow 48-63 below
+#   FLIPPED  panel as-is: yellow rows 0-15 on top, blue 16-63 below
 WIDTH, HEIGHT = 128, 64
-ROTATE = 0                 # luma rotation; 2 = mounted upside down
-YELLOW_BOTTOM = 15
-BLUE_TOP = 16
-YELLOW = (0, YELLOW_BOTTOM)
+ORIENTATIONS = {
+    #          rotate, yellow rows, blue rows
+    "NORMAL": (2, (48, 63), (0, 47)),
+    "FLIPPED": (0, (0, 15), (16, 63)),
+}
+DEFAULT_ORIENTATION = "NORMAL"
+YELLOW, BLUE_TOP, BLUE_BOTTOM = None, 0, 0
+
+
+def set_layout(name):
+    """Point the drawing code at one orientation; returns its luma rotation."""
+    global YELLOW, BLUE_TOP, BLUE_BOTTOM
+    rotate, YELLOW, (BLUE_TOP, BLUE_BOTTOM) = ORIENTATIONS.get(name, ORIENTATIONS[DEFAULT_ORIENTATION])
+    return rotate
+
+
+set_layout(DEFAULT_ORIENTATION)
 
 
 # --------------------------------------------------------------------------
@@ -222,21 +238,50 @@ class Banner:
             return None
 
 
-def read_setting(path):
-    """app.oled_brightness from 240-MP's config.json, or None."""
+class Orientation:
+    """Settings > VCR Display Orientation, read by the main loop."""
+    def __init__(self, wake):
+        self.wake = wake
+        self.name = DEFAULT_ORIENTATION
+
+    def set(self, name):
+        name = name if name in ORIENTATIONS else DEFAULT_ORIENTATION
+        if name != self.name:
+            self.name = name
+            self.wake.set()
+
+
+def read_settings(path):
+    """(app.oled_brightness or None, app.oled_orientation or None) from
+    240-MP's config.json; (None, None) if it can't be read."""
     try:
         with open(path) as f:
-            return int(json.load(f).get("app", {}).get("oled_brightness"))
-    except (OSError, ValueError, TypeError, AttributeError):
-        return None
+            app = json.load(f).get("app", {})
+    except (OSError, ValueError, AttributeError):
+        return None, None
+    if not isinstance(app, dict):
+        return None, None
+    try:
+        level = int(app.get("oled_brightness"))
+    except (ValueError, TypeError):
+        level = None
+    orient = app.get("oled_orientation")
+    return level, (str(orient).upper() if orient else None)
 
 
-def start_config_watch(bright):
-    """Follow the Settings > VCR Display Brightness value (background thread)."""
+def read_setting(path):
+    """app.oled_brightness from 240-MP's config.json, or None."""
+    return read_settings(path)[0]
+
+
+def start_config_watch(bright, orientation):
+    """Follow the Settings > VCR Display Brightness and Orientation values
+    (background thread)."""
     path = find_config()
-    level = read_setting(path)
+    level, orient = read_settings(path)
     if level is not None:
         bright.set_level(level, show=False)   # the setting wins over the saved file
+    orientation.set(orient)
 
     def loop():
         last = None
@@ -248,9 +293,11 @@ def start_config_watch(bright):
                 stamp = None
             if stamp != last:
                 last = stamp
-                v = read_setting(path)
+                v, orient = read_settings(path)
                 if v is not None:
                     bright.set_level(v)
+                if v is not None or orient is not None:
+                    orientation.set(orient)
                 elif stamp is not None:
                     last = None      # maybe caught mid-write: read again next time
             time.sleep(CONFIG_POLL_SECONDS)
@@ -428,18 +475,22 @@ def draw_clock(d, now):
 
 def draw_banner(d, text, switching):
     """The video output, big: after boot, or while switching (then rebooting)."""
-    if switching:
+    if switching and YELLOW[0] > BLUE_TOP:       # yellow strip at the bottom
+        centered_text(d, "SWITCHING TO", STATUS_FONT, WIDTH // 2, top=BLUE_TOP + 1)
+        centered_text(d, text, BANNER_FONT, WIDTH // 2, box=(BLUE_TOP + 14, BLUE_BOTTOM))
+        centered_text(d, "REBOOTING", DATE_FONT, WIDTH // 2, box=YELLOW)
+    elif switching:                             # yellow strip on top
         centered_text(d, "SWITCHING TO", DATE_FONT, WIDTH // 2, box=YELLOW)
-        centered_text(d, text, BANNER_FONT, WIDTH // 2, box=(BLUE_TOP, HEIGHT - 14))
-        centered_text(d, "REBOOTING", STATUS_FONT, WIDTH // 2, box=(HEIGHT - 13, HEIGHT - 1))
+        centered_text(d, text, BANNER_FONT, WIDTH // 2, box=(BLUE_TOP, BLUE_BOTTOM - 13))
+        centered_text(d, "REBOOTING", STATUS_FONT, WIDTH // 2, box=(BLUE_BOTTOM - 12, BLUE_BOTTOM))
     else:
         centered_text(d, "VIDEO OUTPUT", DATE_FONT, WIDTH // 2, box=YELLOW)
-        centered_text(d, text, BANNER_FONT, WIDTH // 2, box=(BLUE_TOP, HEIGHT - 1))
+        centered_text(d, text, BANNER_FONT, WIDTH // 2, box=(BLUE_TOP, BLUE_BOTTOM))
 
 
 def draw_brightness(d, level):
     """Brightness bar over the blue area while the knob is being turned."""
-    d.rectangle((0, BLUE_TOP, WIDTH - 1, HEIGHT - 1), fill="black")
+    d.rectangle((0, BLUE_TOP, WIDTH - 1, BLUE_BOTTOM), fill="black")
     centered_text(d, "BRIGHTNESS", STATUS_FONT, WIDTH // 2, top=BLUE_TOP + 4)
     x0, x1, y0, y1 = 4, WIDTH - 5, BLUE_TOP + 22, BLUE_TOP + 40
     d.rectangle((x0, y0, x1, y1), outline="white")
@@ -459,12 +510,14 @@ def main():
     from luma.oled.device import ssd1306
 
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))   # clean exit clears screen
-    device = ssd1306(i2c(port=1, address=0x3C), width=WIDTH, height=HEIGHT, rotate=ROTATE)
+    device = ssd1306(i2c(port=1, address=0x3C), width=WIDTH, height=HEIGHT, rotate=set_layout(DEFAULT_ORIENTATION))
 
     bright = Brightness()
     banner = Banner(bright.wake)
     banner.show(booted_output(), BOOT_BANNER_SECONDS)
-    start_config_watch(bright)
+    orientation = Orientation(bright.wake)
+    start_config_watch(bright, orientation)
+    shown_orientation = DEFAULT_ORIENTATION
     try:
         control = start_control(bright, banner)   # noqa: F841 -- keep the socket open
     except OSError as e:
@@ -476,6 +529,9 @@ def main():
         bright.apply(device)
         if start - last_poll >= POLL_SECONDS:
             status, last_poll = player_status(), start
+        if orientation.name != shown_orientation:     # Settings > VCR Display Orientation
+            shown_orientation = orientation.name
+            device.rotate = set_layout(shown_orientation)   # luma rotates each frame by this
         overlay = bright.showing()
         shown = banner.current()
         if bright.screen_on:

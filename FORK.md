@@ -694,6 +694,11 @@ directly. Select it to adjust: turn the knob (clockwise is brighter) or use
 the arrows, then Select or Back when done. The clock picks the change up from
 `config.json` within a tenth of a second and shows its brightness bar.
 
+**Orientation:** Settings → **VCR Display Orientation**, for whichever way up
+the box sits. **NORMAL** draws with the panel's yellow strip at the bottom
+(date under the clock), **FLIPPED** with it on top (date above the clock). The
+screen turns over within a tenth of a second.
+
 install-from-source.sh refreshes `~/oled/clock.py` and restarts the service
 when the copy there is this script. To update it by hand after a `git pull`:
 
