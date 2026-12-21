@@ -11,7 +11,11 @@ local assdraw = require("mp.assdraw")
 -- Raw script-opts key (same convention as mpv-osc.lua's transcode-offset);
 -- mp.options.read_options would instead expect a "screensaver-" prefix.
 local timeout_sec = tonumber(mp.get_opt("screensaver_timeout") or "60") or 60
-local SPEED = 2
+local SPEED = 2          -- pixels per 1/60 s (moves by elapsed time, not per tick)
+local MAX_STEP = 0.1     -- longest gap (s) one frame catches up, so a stall doesn't jump
+-- Logo sizes as a share of the screen width, the same as the menu's screen
+-- saver (Main.qml): the tape 5%, the TV twice that.
+local TAPE_WIDTH, TV_WIDTH = 0.05, 0.10
 
 -- Screen Saver Style COLOR: '/'-separated RRGGBB list (every theme's text
 -- color, from MpvController::screensaverColors). Empty = classic white logo.
@@ -99,8 +103,10 @@ local paused_sec  = 0
 -- MAX_LOGOS; kind is "tape" or "tv", ci the palette index.
 local logos = {}
 -- Set at activation, per kind: { w, h, path }, the drawing pre-scaled to
--- pixels (tape 10% of the OSD width, the TV twice that).
+-- pixels (TAPE_WIDTH / TV_WIDTH of the OSD width).
 local shapes = {}
+local last_t = 0    -- time of the last animation frame
+local bg_w, bg_h = 0, 0   -- size the black background was drawn at
 
 local function random_kind()
     if #COLORS > 0 and math.random() < 0.5 then return "tv" end
@@ -110,20 +116,30 @@ end
 -- ─── forward declarations ─────────────────────────────────────────────────────
 local activate, dismiss, anim_timer
 
--- ─── ASS overlay ──────────────────────────────────────────────────────────────
+-- ─── ASS overlays ─────────────────────────────────────────────────────────────
+-- The black background is its own overlay, drawn once per activation (and
+-- again only if the screen size changes); each frame redraws just the logos.
+local background = mp.create_osd_overlay("ass-events")
+background.z = 0
 local overlay = mp.create_osd_overlay("ass-events")
+overlay.z = 1
+
+local function draw_background(w, h)
+    if w == bg_w and h == bg_h then return end
+    bg_w, bg_h = w, h
+    background.res_x = w
+    background.res_y = h
+    background.data = string.format(
+        "{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H000000&\\1a&H00&\\p1}m 0 0 l %d 0 l %d %d l 0 %d{\\p0}",
+        w, w, h, h)
+    background:update()
+end
 
 -- ─── draw full frame ─────────────────────────────────────────────────────────
 local function draw_frame(w, h)
+    draw_background(w, h)
     local a = assdraw.ass_new()
-    -- Solid black background covering the entire OSD area
-    a:new_event()
-    a:pos(0, 0)
-    a:append(string.format(
-        "{\\bord0\\shad0\\1c&H000000&\\1a&H00&\\p1}m 0 0 l %d 0 l %d %d l 0 %d{\\p0}",
-        w, w, h, h
-    ))
-    -- Bouncing logos on top
+    -- Bouncing logos
     for _, l in ipairs(logos) do
         a:new_event()
         a:append(string.format(
@@ -161,10 +177,10 @@ activate = function()
     if ww == 0 then ww = 640 end
     if wh == 0 then wh = 480 end
 
-    local ts = (ww * 0.1) / LOGO_UNITS_W
+    local ts = (ww * TAPE_WIDTH) / LOGO_UNITS_W
     shapes.tape = { w = LOGO_UNITS_W * ts, h = LOGO_UNITS_H * ts,
                     path = logo_drawing(LOGO_SUBPATHS, ts) }
-    local vs = (ww * 0.2) / TV_UNITS_W
+    local vs = (ww * TV_WIDTH) / TV_UNITS_W
     shapes.tv = { w = TV_UNITS_W * vs, h = TV_UNITS_H * vs,
                   path = logo_drawing(TV_SUBPATHS, vs) }
 
@@ -176,6 +192,7 @@ activate = function()
         ci = #COLORS > 0 and math.random(#COLORS) or 1,
     } }
     start_t = mp.get_time()
+    last_t = start_t
 
     for _, k in ipairs(DISMISS_KEYS) do
         mp.add_forced_key_binding(k, "ss-dismiss-" .. k, dismiss)
@@ -191,6 +208,8 @@ dismiss = function()
     paused_sec = 0
 
     overlay:remove()
+    background:remove()
+    bg_w, bg_h = 0, 0      -- drawn again on the next activation
     anim_timer:kill()
 
     for _, k in ipairs(DISMISS_KEYS) do
@@ -219,6 +238,12 @@ anim_timer = mp.add_periodic_timer(0.016, function()
     local ww, wh = mp.get_osd_size()
     if ww == 0 or wh == 0 then return end
 
+    -- Move by the time since the last frame (in 1/60 s steps), so a late
+    -- timer tick doesn't make the logos stall and then crawl.
+    local now = mp.get_time()
+    local step = math.min(math.max(now - last_t, 0), MAX_STEP) * 60
+    last_t = now
+
     -- COLOR: the newest logo splits every SPLIT_SEC — the new one starts on
     -- top of it heading the other way horizontally (as in Main.qml).
     if #COLORS > 0 and #logos < MAX_LOGOS
@@ -238,8 +263,8 @@ anim_timer = mp.add_periodic_timer(0.016, function()
         local lw, lh = shapes[l.kind].w, shapes[l.kind].h
         l.w, l.h = lw, lh
         local hit = false
-        l.x = l.x + l.vx
-        l.y = l.y + l.vy
+        l.x = l.x + l.vx * step
+        l.y = l.y + l.vy * step
 
         if l.x + lw > ww then
             l.x = ww - lw

@@ -728,20 +728,22 @@ Window {
             }
         }
 
-        // Physics tick at ~60 fps while the overlay is visible
-        Timer {
-            interval: 16
-            repeat: true
+        // Physics once per drawn frame while the overlay is visible (in step
+        // with the screen, unlike a 16 ms Timer, which drifts against it and
+        // stutters). Speeds are pixels per 1/60 s, scaled by the frame's time
+        // so a slow frame doesn't slow the logos down.
+        FrameAnimation {
             running: screenSaverActive
             onTriggered: {
+                var step = Math.min(Math.max(frameTime, 0), 0.1) * 60
                 var W = screenSaverOverlay.width, H = screenSaverOverlay.height
                 var n = screenSaverOverlay.logoCount
                 var ls = [], hits = []
                 for (var i = 0; i < n; i++) {
                     var l = logos.itemAt(i)
                     if (!l) continue
-                    l.x += l.vx
-                    l.y += l.vy
+                    l.x += l.vx * step
+                    l.y += l.vy * step
                     var hit = false
 
                     if (l.x + l.width > W) {
