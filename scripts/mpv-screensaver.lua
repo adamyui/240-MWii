@@ -42,7 +42,10 @@ local start_t = 0   -- activation time, for the splits
 -- chunky pixel (bigger as it gets close). A few white stars at first; from
 -- STAR_CALM s more stars and colors come in, full at STAR_FULL s. Colored
 -- stars change color every few seconds. (A paused video makes no sound, so
--- there's nothing for the colors to follow here.)
+-- there's nothing for the colors to follow here.) Once full it moves between
+-- Main.qml's four states at random, 20-35 s each: cruise, calm (the field
+-- thins out), pulse (a slow swell in brightness) and turn (the camera slowly
+-- rolls and turns).
 local STARFIELD = (mp.get_opt("screensaver_style") or "") == "starfield"
 local STAR_LINES = 240
 local STAR_FEW, STAR_MAX = 14, 320
@@ -50,9 +53,29 @@ local STAR_CALM, STAR_FULL = 20.0, 120.0
 -- white, blue, pink, yellow, green as ASS BBGGRR
 local STAR_COLORS = { "FFFFFF", "FFB45A", "D85AFF", "5AE4FF", "7EFF5A" }
 -- alpha by size (1, 2, 3 grid pixels): far stars dimmer
-local STAR_ALPHA = { "60", "00", "00" }
+local STAR_ALPHA = { 0x60, 0x00, 0x00 }
 local stars = {}
 local star_t = 0    -- seconds since activation
+local STAR_MOODS = { "cruise", "calm", "pulse", "turn" }
+local star_mood, star_next_mood = "cruise", STAR_FULL
+local star_calm, star_pulse, star_turn = 0, 0, 0   -- how far each has faded in
+local star_roll, star_yaw, star_pitch = 0, 0, 0    -- camera, per second
+local star_bright = 1
+
+-- Move to another state (never the same one twice in a row).
+local function star_pick_mood()
+    local others = {}
+    for _, m in ipairs(STAR_MOODS) do
+        if m ~= star_mood then others[#others + 1] = m end
+    end
+    star_mood = others[math.random(#others)]
+    star_next_mood = star_t + 20 + math.random() * 15
+    if star_mood == "turn" then
+        star_roll = (math.random() < 0.5 and -1 or 1) * (0.12 + math.random() * 0.13)
+        star_yaw = (math.random() * 2 - 1) * 0.08
+        star_pitch = (math.random() * 2 - 1) * 0.05
+    end
+end
 
 local function star_growth()
     return math.max(0, math.min(1, (star_t - STAR_CALM) / (STAR_FULL - STAR_CALM)))
@@ -68,6 +91,9 @@ end
 
 local function star_start()
     star_t = 0
+    star_mood, star_next_mood = "cruise", STAR_FULL
+    star_calm, star_pulse, star_turn = 0, 0, 0
+    star_bright = 1
     stars = {}
     for i = 1, STAR_FEW do
         stars[i] = {}
@@ -75,20 +101,44 @@ local function star_start()
     end
 end
 
-local function star_step(dt)
+local function star_step(dt, aspect)
     star_t = star_t + dt
     local g = star_growth()
-    local want = math.floor(STAR_FEW + (STAR_MAX - STAR_FEW) * g * g + 0.5)
-    while #stars < want do
+
+    if star_t >= star_next_mood then star_pick_mood() end
+    local fade = math.min(1, dt / 1.5)
+    star_calm  = star_calm  + ((star_mood == "calm"  and 1 or 0) - star_calm)  * fade
+    star_pulse = star_pulse + ((star_mood == "pulse" and 1 or 0) - star_pulse) * fade
+    star_turn  = star_turn  + ((star_mood == "turn"  and 1 or 0) - star_turn)  * fade
+    star_bright = 1 - star_pulse * 0.75 * (0.5 - 0.5 * math.sin(star_t * 2.2))
+
+    -- Extra stars aren't cut off when it thins out: they just don't come back
+    -- once they've passed.
+    local density = 1 - star_calm * 0.8
+    local want = math.floor((STAR_FEW + (STAR_MAX - STAR_FEW) * g * g) * density + 0.5)
+    for _ = 1, math.ceil(dt * 120) do
+        if #stars >= want then break end
         local s = {}
         star_spawn(s, false)
         stars[#stars + 1] = s
     end
-    local speed = 0.22 + 0.12 * g
-    for _, s in ipairs(stars) do
+    local speed = (0.22 + 0.12 * g) * (0.5 + 0.5 * density)
+    local roll = star_roll * star_turn * dt
+    local cos_r, sin_r = math.cos(roll), math.sin(roll)
+    local yaw, pitch = star_yaw * star_turn * dt, star_pitch * star_turn * dt
+    for i = #stars, 1, -1 do
+        local s = stars[i]
+        local px = s.x * aspect
+        s.x = (px * cos_r - s.y * sin_r) / aspect + yaw * s.z
+        s.y = px * sin_r + s.y * cos_r + pitch * s.z
         s.z = s.z - speed * dt
         if s.z <= 0.02 or math.abs(s.x / s.z) > 1 or math.abs(s.y / s.z) > 1 then
-            star_spawn(s, false)
+            if #stars > want then
+                stars[i] = stars[#stars]
+                stars[#stars] = nil
+            else
+                star_spawn(s, false)
+            end
         elseif star_t >= s.next then
             s.next = star_t + 2 + math.random() * 4
             if s.c > 1 then
@@ -241,8 +291,8 @@ local function draw_stars(w, h)
     for key, p in pairs(paths) do
         local c, size = math.floor(key / 10), key % 10
         a:new_event()
-        a:append(string.format("{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H%s&\\p1}%s{\\p0}",
-            STAR_COLORS[c], STAR_ALPHA[size], table.concat(p, " ")))
+        a:append(string.format("{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H%02X&\\p1}%s{\\p0}",
+            STAR_COLORS[c], math.floor(255 - (255 - STAR_ALPHA[size]) * star_bright), table.concat(p, " ")))
     end
     overlay.res_x = w
     overlay.res_y = h
@@ -353,7 +403,7 @@ anim_timer = mp.add_periodic_timer(0.016, function()
     last_t = now
 
     if STARFIELD then
-        star_step(step / 60)
+        star_step(step / 60, ww / wh)
         draw_stars(ww, wh)
         return
     end

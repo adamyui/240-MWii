@@ -154,7 +154,12 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   next color at once and gives a short burst of speed (the music's mpv
   measures its loudness with an astats filter, asked over its IPC socket).
   A paused video has no sound, so there the colors just change on their
-  own.
+  own. Once the field is full, it moves between four states at random, 20 to
+  35 seconds each and never the same one twice in a row: *cruise* (full field,
+  straight ahead), *calm* (stars thin out while the music is quiet and fill
+  back in as it builds), *pulse* (every star brightens on the beat) and *turn*
+  (the camera slowly rolls and turns). Without music, calm stays thin and
+  pulse is a slow, steady swell.
 - **Phone app.** *Settings > Phone App > ON*: a TV guide and remote for your
   phone, served by the Pi itself. See *Phone app* below.
 

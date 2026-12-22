@@ -947,6 +947,12 @@ Window {
         // 2 minutes. Colored stars change color every few seconds. With the
         // TV Guide's music playing, a spike in its volume changes every
         // colored star at once and gives a short burst of speed.
+        // Once full it moves between four states at random, 20-35 s each:
+        //   cruise  the full field, straight ahead
+        //   calm    stars thin out while the music is quiet, fill in as it builds
+        //   pulse   all stars brighten on the beat
+        //   turn    the camera slowly rolls and turns
+        // With no music, calm stays thin and pulse is a slow, steady swell.
         Item {
             id: starField
             anchors.fill: parent
@@ -965,6 +971,34 @@ Window {
             property real burst: 0          // extra speed after a music spike (decays)
             property real avgLevel: 0       // the music's recent average loudness
             property real lastSpike: -10
+            property real lastHeard: -10    // when the music last made a sound
+            property real loudest: 0        // avgLevel's recent high and low
+            property real quietest: 1
+            property real fullness: 0       // 0 calm music … 1 as full as it gets
+            property real beat: 0           // 1 on a hit, fading to 0
+            property real bright: 1         // every star's brightness (pulse)
+
+            readonly property var moods: ["cruise", "calm", "pulse", "turn"]
+            property string mood: "cruise"
+            property real nextMood: fullSec
+            property real calmAmount: 0     // how far each state has faded in
+            property real pulseAmount: 0
+            property real turnAmount: 0
+            property real rollSpeed: 0      // camera, per second
+            property real yawSpeed: 0
+            property real pitchSpeed: 0
+
+            // Move to another state (never the same one twice in a row).
+            function pickMood() {
+                var others = moods.filter(function(m) { return m !== mood })
+                mood = others[Math.floor(Math.random() * others.length)]
+                nextMood = elapsed + 20 + Math.random() * 15
+                if (mood === "turn") {
+                    rollSpeed = (Math.random() < 0.5 ? -1 : 1) * (0.12 + Math.random() * 0.13)
+                    yawSpeed = (Math.random() * 2 - 1) * 0.08
+                    pitchSpeed = (Math.random() * 2 - 1) * 0.05
+                }
+            }
 
             // 0 → 1 from calmSec to fullSec.
             function growth() {
@@ -987,6 +1021,17 @@ Window {
                 burst = 0
                 avgLevel = 0
                 lastSpike = -10
+                lastHeard = -10
+                loudest = 0
+                quietest = 1
+                fullness = 0
+                beat = 0
+                bright = 1
+                mood = "cruise"
+                nextMood = fullSec
+                calmAmount = 0
+                pulseAmount = 0
+                turnAmount = 0
                 var list = []
                 for (var i = 0; i < fewStars; i++) {
                     var s = {}
@@ -1005,53 +1050,101 @@ Window {
                 }
             }
 
+            // One frame: dt seconds, level = the music's loudness (0 to 1).
+            function step(dt, level) {
+                elapsed += dt
+                var g = growth()
+
+                // Music: a spike is a jump well above its recent average.
+                if (level > 0.003) lastHeard = elapsed
+                var music = elapsed - lastHeard < 1.5
+                var spike = level > 0.03 && level > avgLevel * 1.7
+                            && elapsed - lastSpike > 0.25
+                var punch = level > 0.01 ? Math.min(1, (level / Math.max(avgLevel, 0.001) - 1) * 2) : 0
+                avgLevel += (level - avgLevel) * Math.min(1, dt * 1.5)
+                if (spike) {
+                    lastSpike = elapsed
+                    burst = Math.min(1.2, burst + 0.6)
+                }
+                burst = Math.max(0, burst - dt * 1.5)
+
+                // How full the music is right now, against its own quietest
+                // and loudest of the last half minute or so (0 calm, 1 full).
+                // Silence counts as calm.
+                if (music) {
+                    var ease = Math.min(1, dt / 25)
+                    loudest = Math.max(avgLevel, loudest + (avgLevel - loudest) * ease)
+                    quietest = Math.min(avgLevel, quietest + (avgLevel - quietest) * ease)
+                }
+                var range = Math.max(loudest - quietest, loudest * 0.3, 0.001)
+                var full = music ? Math.max(0, Math.min(1, 1 - (loudest - avgLevel) / range)) : 0.1
+                fullness += (full - fullness) * Math.min(1, dt)
+
+                // The beat: jumps up on a hit, then fades. With no music, a
+                // slow, steady swell instead.
+                if (music) beat = Math.max(0, punch, beat - dt * 3)
+                else       beat = 0.5 + 0.5 * Math.sin(elapsed * 2.2)
+
+                // States start once the field is full; each fades in and out.
+                if (elapsed >= nextMood) pickMood()
+                var fade = Math.min(1, dt / 1.5)
+                calmAmount  += ((mood === "calm"  ? 1 : 0) - calmAmount)  * fade
+                pulseAmount += ((mood === "pulse" ? 1 : 0) - pulseAmount) * fade
+                turnAmount  += ((mood === "turn"  ? 1 : 0) - turnAmount)  * fade
+                bright = 1 - pulseAmount * 0.75 * (1 - beat)
+
+                // More stars as it grows (eased in, so it builds slowly);
+                // fewer in the calm state while the music is calm. Extra stars
+                // aren't cut off: they just don't come back once they've passed.
+                var density = 1 - calmAmount * 0.88 * (1 - fullness)
+                var want = Math.round((fewStars + (maxStars - fewStars) * g * g) * density)
+                var list = stars
+                for (var add = Math.ceil(dt * 120); add > 0 && list.length < want; add--) {
+                    var n = {}
+                    spawn(n, false)
+                    list.push(n)
+                }
+
+                // The camera: a slow roll plus a slight turn to one side.
+                var roll = rollSpeed * turnAmount * dt
+                var cosR = Math.cos(roll), sinR = Math.sin(roll)
+                var yaw = yawSpeed * turnAmount * dt, pitch = pitchSpeed * turnAmount * dt
+                var aspect = lowW / lowH
+
+                // Fly: stars come closer (z → 0), a little faster as it
+                // grows, faster still in a burst, slower when it thins out.
+                var speed = (0.22 + 0.12 * g) * (1 + burst) * (0.5 + 0.5 * density)
+                for (var i = list.length - 1; i >= 0; i--) {
+                    var s = list[i]
+                    var px = s.x * aspect
+                    s.x = (px * cosR - s.y * sinR) / aspect + yaw * s.z
+                    s.y = px * sinR + s.y * cosR + pitch * s.z
+                    s.z -= speed * dt
+                    if (s.z <= 0.02 || Math.abs(s.x / s.z) > 1 || Math.abs(s.y / s.z) > 1) {
+                        if (list.length > want) {
+                            list[i] = list[list.length - 1]
+                            list.pop()
+                        } else {
+                            spawn(s, false)
+                        }
+                        continue
+                    }
+                    if (spike && s.c > 0) {
+                        s.c = s.c % 4 + 1                      // every colored star steps on
+                    } else if (elapsed >= s.next) {
+                        s.next = elapsed + 2 + Math.random() * 4
+                        if (s.c > 0) s.c = 1 + Math.floor(Math.random() * 4)
+                        else if (Math.random() < g * 0.5) s.c = 1 + Math.floor(Math.random() * 4)
+                    }
+                }
+            }
+
             FrameAnimation {
                 running: screenSaverActive && root.screenSaverStars
                 onTriggered: {
-                    var f = starField
-                    var dt = Math.min(Math.max(frameTime, 0), 0.1)
-                    f.elapsed += dt
-                    var g = f.growth()
-
-                    // Music: a spike is a jump well above its recent average.
                     var level = (typeof tvGuideBackend !== "undefined" && tvGuideBackend)
                                 ? tvGuideBackend.musicLevel : 0
-                    var spike = level > 0.03 && level > f.avgLevel * 1.7
-                                && f.elapsed - f.lastSpike > 0.25
-                    f.avgLevel += (level - f.avgLevel) * Math.min(1, dt * 1.5)
-                    if (spike) {
-                        f.lastSpike = f.elapsed
-                        f.burst = Math.min(1.2, f.burst + 0.6)
-                    }
-                    f.burst = Math.max(0, f.burst - dt * 1.5)
-
-                    // More stars as it grows (eased in, so it builds slowly).
-                    var want = Math.round(f.fewStars + (f.maxStars - f.fewStars) * g * g)
-                    var list = f.stars
-                    while (list.length < want) {
-                        var n = {}
-                        f.spawn(n, false)
-                        list.push(n)
-                    }
-
-                    // Fly: stars come closer (z → 0), a little faster as it
-                    // grows, faster still in a burst.
-                    var speed = (0.22 + 0.12 * g) * (1 + f.burst)
-                    for (var i = 0; i < list.length; i++) {
-                        var s = list[i]
-                        s.z -= speed * dt
-                        if (s.z <= 0.02 || Math.abs(s.x / s.z) > 1 || Math.abs(s.y / s.z) > 1) {
-                            f.spawn(s, false)
-                            continue
-                        }
-                        if (spike && s.c > 0) {
-                            s.c = s.c % 4 + 1                      // every colored star steps on
-                        } else if (f.elapsed >= s.next) {
-                            s.next = f.elapsed + 2 + Math.random() * 4
-                            if (s.c > 0) s.c = 1 + Math.floor(Math.random() * 4)
-                            else if (Math.random() < g * 0.5) s.c = 1 + Math.floor(Math.random() * 4)
-                        }
-                    }
+                    starField.step(Math.min(Math.max(frameTime, 0), 0.1), level)
                     starCanvas.requestPaint()
                 }
             }
@@ -1081,7 +1174,7 @@ Window {
                             if (s.c !== c) continue
                             var near = 1 - s.z
                             var size = near > 0.75 ? 3 : near > 0.4 ? 2 : 1
-                            ctx.globalAlpha = Math.min(1, 0.6 + near * 1.2)
+                            ctx.globalAlpha = Math.min(1, 0.6 + near * 1.2) * starField.bright
                             ctx.fillRect(Math.floor(cx + s.x / s.z * cx) - (size >> 1),
                                          Math.floor(cy + s.y / s.z * cy) - (size >> 1), size, size)
                         }
