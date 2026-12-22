@@ -123,6 +123,7 @@ public:
     // and rebuilds their stream URLs, so the next tune plays at it.
     Q_INVOKABLE QString streamQualityLabel() const;
     Q_INVOKABLE QString cycleStreamQuality();
+    Q_INVOKABLE QString setStreamQuality(const QString &quality);   // 480p … 1080p, auto
 
     // ── Jellyfin sources ──
     // Every channel name (folders + Jellyfin-only): [{ name, sources, folder }]

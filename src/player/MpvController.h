@@ -111,8 +111,15 @@ signals:
     void audioCycleRequested();
     // 240-MWii: the QUALITY button (mpv-osc.lua, or the TV Guide card in
     // mpv-status.lua), shown when the module passes a `quality` script-opt.
-    // The module steps its stream quality and restarts the stream there.
-    void qualityCycleRequested();
+    // `id` is the one picked in its menu (from the module's list), or empty
+    // for the next one along (the phone app's button). The module switches
+    // its stream quality and restarts the stream there.
+    void qualityRequested(const QString &id);
+    // 240-MWii: a subtitle track picked while playing: its language, or empty
+    // for off. Lets a module keep the choice when it restarts the stream.
+    void subtitlePicked(const QString &lang);
+    // The TV Guide info card's QUALITY menu opened / closed.
+    void tvguideInfoMenuChanged(bool open);
     // 240-MWii: an episode picked in the OSC's episode list (Down while
     // playing; see "episode-list" in scripts/mpv-osc.lua). The module quits
     // mpv and plays that episode, the same way autoplay plays the next one.

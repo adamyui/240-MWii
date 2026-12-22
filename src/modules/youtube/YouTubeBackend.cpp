@@ -785,7 +785,9 @@ void YouTubeBackend::search(const QString &rawQuery) {
 
 QString YouTubeBackend::ytdlFormatForResolution(const QString &resolution) const {
     int height = 480;
-    if (resolution == QLatin1String("720p"))
+    if (resolution == QLatin1String("360p"))
+        height = 360;
+    else if (resolution == QLatin1String("720p"))
         height = 720;
     else if (resolution == QLatin1String("1080p"))
         height = 1080;

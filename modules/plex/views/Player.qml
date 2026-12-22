@@ -58,6 +58,7 @@ FocusScope {
     // 240-MWii: the OSC's QUALITY button. mpv is quitting so the stream can be
     // re-requested at the next quality; the new one plays from switchPositionMs.
     property bool pendingQualitySwitch: false
+    property string requestedQuality: ""   // picked in its menu; "" = the next one
     property bool qualitySwitchToDirect: false
     property int  switchPositionMs: 0
 
@@ -248,9 +249,12 @@ FocusScope {
         startTimer.restart()
     }
 
-    // The OSC's QUALITY button shows this (no spaces or commas in the labels).
+    // The OSC's QUALITY button shows this (no spaces or commas in the labels),
+    // and its menu offers these (the ids are the caps in kbps).
     function qualityArgs() {
-        return [ "--script-opts-append=quality=" + plexBackend.quality_label() ]
+        return [ "--script-opts-append=quality=" + plexBackend.quality_label(),
+                 "--script-opts-append=quality-options="
+                 + "2000:480P/4000:720P/8000:1080P/auto:DIRECT" ]
     }
 
     function doStartPlayback(offsetMs) {
@@ -452,10 +456,11 @@ FocusScope {
             if (ms > 0) playerRoot.lastKnownDurationMs = ms
         }
 
-        // 240-MWii: the OSC's QUALITY button. Quit mpv and do the switch once
+        // 240-MWii: a pick in the OSC's QUALITY menu. Quit mpv and do the switch once
         // it has exited (onPlaybackEnded), so its exit isn't taken for a stop.
-        function onQualityCycleRequested() {
+        function onQualityRequested(id) {
             if (pendingQualitySwitch) return
+            requestedQuality = id
             switchPositionMs = mpvController.position > 0 ? mpvController.position
                                                           : lastKnownPositionMs
             pendingQualitySwitch = true
@@ -476,14 +481,16 @@ FocusScope {
                 return
             }
             if (pendingQualitySwitch) {
-                // Step the quality for this viewing (Settings keeps its own) and
+                // Switch the quality for this viewing (Settings keeps its own) and
                 // ask for the stream again: a new transcode, or the original
                 // file for DIRECT. onStreamUrlReady plays it. A new session id,
                 // so the server doesn't hand back the old transcode.
                 if (trackProgress)
                     plexBackend.update_timeline(ratingKey, partKey, "playing",
                                                 switchPositionMs, lastKnownDurationMs || finalDurationMs)
-                var q = plexBackend.next_session_quality()
+                var q = requestedQuality
+                if (q === "") q = plexBackend.next_session_quality()
+                else plexBackend.set_session_quality(q)
                 qualitySwitchToDirect = (q === "auto")
                 sessionId = newSessionId()
                 if (qualitySwitchToDirect)

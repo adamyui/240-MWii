@@ -412,9 +412,12 @@ FocusScope {
     }
 
     // 240-MWii: the OSC's QUALITY button shows this (spaces/commas can't go in
-    // a script-opt; the labels have none).
-    function qualityOpt() {
-        return "--script-opts-append=quality=" + jellyfinBackend.quality_label()
+    // a script-opt; the labels have none), and its menu offers these.
+    property string requestedQuality: ""   // picked there; "" = the next one
+    function qualityOpts() {
+        return [ "--script-opts-append=quality=" + jellyfinBackend.quality_label(),
+                 "--script-opts-append=quality-options="
+                 + "480p:480P/576p:576P/720p:720P/1080p:1080P/auto:DIRECT" ]
     }
 
     function doStartPlayback(offsetMs) {
@@ -455,9 +458,8 @@ FocusScope {
                 "--script-opts-append=transcode-sub=" + subName,
                 "--script-opts-append=sub-cycle=" + (subtitleStreams.length > 0 ? "1" : "0"),
                 "--script-opts-append=transcode-audio=" + audioName,
-                "--script-opts-append=audio-cycle=" + (audioStreams.length > 0 ? "1" : "0"),
-                qualityOpt()
-            ]
+                "--script-opts-append=audio-cycle=" + (audioStreams.length > 0 ? "1" : "0")
+            ].concat(qualityOpts())
 
             mpvController.loadAndPlay(streamUrl, offsetMs / 1000.0,
                                        -1, -2, [], [], false, -1, 0.0, "",
@@ -469,7 +471,7 @@ FocusScope {
             var sub = buildSubArgs()
             mpvController.loadAndPlay(streamUrl, offsetMs / 1000.0,
                                        audioTrack, sub.track, sub.urls, [], false, -1, 0.0, "",
-                                       false, "", false, sub.titles, 0.0, false, [ qualityOpt() ], jfToken)
+                                       false, "", false, sub.titles, 0.0, false, qualityOpts(), jfToken)
         }
     }
 
@@ -640,9 +642,6 @@ FocusScope {
             mpvController.stop()
         }
 
-        // 240-MWii: the OSC's QUALITY button. A new quality is a new stream
-        // (a different transcode, or the original file for DIRECT) — same
-        // deferred-until-exit contract as onSubtitleCycleRequested above.
         // An episode picked in the OSC's episode list. Quit mpv and play it
         // once it has exited (onPlaybackEnded), like the QUALITY button.
         function onEpisodeJumpRequested(id) {
@@ -653,8 +652,12 @@ FocusScope {
             mpvController.stop()
         }
 
-        function onQualityCycleRequested() {
+        // 240-MWii: a pick in the OSC's QUALITY menu. A new quality is a new
+        // stream (a different transcode, or the original file for DIRECT) —
+        // same deferred-until-exit contract as onSubtitleCycleRequested above.
+        function onQualityRequested(id) {
             if (pendingTrackSwitch !== "") return
+            playerRoot.requestedQuality = id
             playerRoot.lastKnownPositionMs = mpvController.position
             playerRoot.pendingTrackSwitch = "quality"
             mpvController.stop()
@@ -674,13 +677,15 @@ FocusScope {
                 return
             }
             if (pendingTrackSwitch === "quality") {
-                // Step the quality for this viewing (Settings keeps its own)
+                // Switch the quality for this viewing (Settings keeps its own)
                 // and re-request at it; onStreamUrlReady resumes at
                 // lastKnownPositionMs. DIRECT asks for the original file.
                 pendingTrackSwitch = ""
                 reportStopped(finalPositionMs, finalDurationMs)
                 stoppedReported = false
-                var q = jellyfinBackend.next_session_quality()
+                var q = requestedQuality
+                if (q === "") q = jellyfinBackend.next_session_quality()
+                else jellyfinBackend.set_session_quality(q)
                 pendingRetryTranscode = true
                 var qAIdx = selectedAudioId ? parseInt(selectedAudioId) : -1
                 var qSIdx = selectedSubtitleId ? parseInt(selectedSubtitleId) : -1

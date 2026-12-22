@@ -45,6 +45,11 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   on your recommended videos as thumbnail tiles. Subscriptions, Playlists,
   Watch Later and History are one Back away. Videos you play on the Pi are
   marked watched on your account, so the recommendations learn from them.
+- **YouTube quality and subtitles.** The player's menu has a **QUALITY**
+  button (360P to 1080P, the best the video has up to that) and a
+  **SUBTITLE** button, each opening a menu to pick from. Subtitles are the
+  video's English ones plus YouTube's automatic captions, marked (AUTO).
+  Both choices last until you leave the player.
 - **YouTube Search.** Search from the YouTube menu, or with the SEARCH button
   on Recommended. An on-screen keyboard works with the d-pad and the
   pointer, and results show as thumbnail tiles. No sign-in needed.
@@ -678,11 +683,11 @@ shows), **Original** streams the file as it is, and **Same as Jellyfin**
 (the default) follows the Jellyfin module's **Video Quality** (480p unless
 changed; Plex's Video Quality likewise defaults to 2 Mbps / 480p, and
 720p / 1080p suit an HD screen on HDMI). While a program plays, the info
-card's **QUALITY** button (Up) steps it 480P → 720P → 1080P → ORIGINAL and
-tunes in again at the same spot; the guide goes back to the setting the next
+card's **QUALITY** button (Up) opens a menu (480P, 576P, 720P, 1080P,
+ORIGINAL); picking one tunes in again at the same spot; the guide goes back to the setting the next
 time it opens. The Jellyfin and Plex players have the same **QUALITY** button
 in their menu (Up / Down while playing): it starts at the module's Video
-Quality, steps 480P → 720P → 1080P → DIRECT, carries on from the same point,
+Quality, opens a menu of qualities up to DIRECT, carries on from the same point,
 and lasts until you leave the player (next episodes included). A changed
 setting applies the next time the guide opens. Streamed programs buffer 5
 seconds before carrying on after a stall (rather than stopping again and

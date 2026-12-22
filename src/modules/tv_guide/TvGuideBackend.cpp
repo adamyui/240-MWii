@@ -1266,10 +1266,15 @@ QString TvGuideBackend::streamQualityLabel() const {
 
 QString TvGuideBackend::cycleStreamQuality() {
     const QString cur = m_streamQuality.isEmpty() ? jellyfinQuality() : m_streamQuality;
-    m_streamQuality = cur == QLatin1String("480p") || cur == QLatin1String("576p") ? QStringLiteral("720p")
-                    : cur == QLatin1String("720p")  ? QStringLiteral("1080p")
-                    : cur == QLatin1String("1080p") ? QStringLiteral("auto")
-                                                    : QStringLiteral("480p");
+    return setStreamQuality(
+        cur == QLatin1String("480p") || cur == QLatin1String("576p") ? QStringLiteral("720p")
+        : cur == QLatin1String("720p")  ? QStringLiteral("1080p")
+        : cur == QLatin1String("1080p") ? QStringLiteral("auto")
+                                        : QStringLiteral("480p"));
+}
+
+QString TvGuideBackend::setStreamQuality(const QString &quality) {
+    m_streamQuality = quality;
     const JellyfinAuth auth = jellyfinAuth();
     if (!auth.server.isEmpty()) {
         for (Video &v : m_videos)

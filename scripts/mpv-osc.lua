@@ -26,6 +26,7 @@ local skip_active = false
 
 local SEEK_SECONDS = 10
 local MENU_TIMEOUT = 5
+local POPUP_TIMEOUT = 15   -- longer while a pop-up menu is open
 
 -- Colors (ABGR format for ASS)
 local C_WHITE = "&HFFFFFF&"
@@ -93,9 +94,63 @@ local sub_cycle   = mp.get_opt("sub-cycle") == "1"
 -- the AUDIO button asks the module to re-request rather than cycling locally.
 local audio_cycle = mp.get_opt("audio-cycle") == "1"
 -- 240-MWii: the stream quality (480P, 720P, 1080P, DIRECT...), set by the
--- Jellyfin and Plex players. When present a QUALITY button shows it; pressing
--- it asks the module to step to the next quality and restart the stream there.
+-- Jellyfin, Plex and YouTube players. When present a QUALITY button shows it;
+-- pressing it opens a pop-up menu of quality-options ("id:LABEL/id:LABEL..."),
+-- and picking one asks the module to restart the stream at it ("set-quality").
 local quality_label = (mp.get_opt("quality") or ""):gsub("_", " ")
+local quality_options = {}
+for id, label in (mp.get_opt("quality-options") or ""):gmatch("([^:/]+):([^:/]+)") do
+    quality_options[#quality_options + 1] = { id = id, label = label }
+end
+-- YouTube: SUBTITLE opens a menu of the tracks too (there can be many), and is
+-- there even without any, to say so.
+local sub_menu = mp.get_opt("sub-menu") == "1"
+
+-- The open pop-up menu, drawn above its button, or nil:
+-- { kind (the button's), items = {{ label, current, action }}, sel, top }
+local popup = nil
+
+local function open_popup(kind, items)
+    local sel = 1
+    for i, it in ipairs(items) do
+        if it.current then sel = i end
+    end
+    popup = { kind = kind, items = items, sel = sel, top = 1 }
+end
+
+local function open_quality_menu()
+    local items = {}
+    for _, q in ipairs(quality_options) do
+        items[#items + 1] = { label = q.label, current = q.label == quality_label, action = function()
+            if q.label ~= quality_label then mp.commandv("script-message", "set-quality", q.id) end
+        end }
+    end
+    if #items > 0 then open_popup("quality", items) end
+end
+
+-- "sub-picked" lets the app keep the choice when it restarts the stream.
+local function open_sub_menu()
+    local cur = mp.get_property_number("sid", 0) or 0
+    local items = { { label = "OFF", current = cur == 0, action = function()
+        mp.set_property("sid", "no")
+        mp.commandv("script-message", "sub-picked", "")
+    end } }
+    for _, t in ipairs(mp.get_property_native("track-list", {}) or {}) do
+        if t.type == "sub" then
+            local label = t.title or ""
+            if label == "" then label = t.lang or "" end
+            if label == "" then label = "TRACK " .. t.id end
+            -- yt-dlp's name for captions YouTube made from the audio.
+            label = label:gsub("%(Original%)", "(auto)"):gsub("[{}\\]", ""):upper()
+            items[#items + 1] = { label = label, current = t.id == cur, action = function()
+                mp.set_property_number("sid", t.id)
+                mp.commandv("script-message", "sub-picked", t.lang or "")
+            end }
+        end
+    end
+    if #items == 1 then items[1].label = "NONE FOR THIS VIDEO" end
+    open_popup("sub", items)
+end
 
 local btn_actions = {
     function()
@@ -108,6 +163,8 @@ local btn_actions = {
     function()
         if sub_cycle then
             mp.commandv("script-message", "cycle-sub")
+        elseif sub_menu then
+            open_sub_menu()
         else
             mp.command("no-osd cycle sub")
         end
@@ -156,16 +213,15 @@ local function build_left_btns(has_sub, has_pl, bar_w)
         end}
     end
     btns[#btns + 1] = {label="AUDIO", width=math.floor(bar_w * 0.109375), action=btn_actions[1]}
-    if has_sub then
-        table.insert(btns, {label="SUBTITLE", width=math.floor(bar_w * 0.15625), action=btn_actions[2]})
+    if has_sub or sub_menu then
+        table.insert(btns, {label="SUBTITLE", kind="sub", width=math.floor(bar_w * 0.15625), action=btn_actions[2]})
     end
     if not hide_crop then
         table.insert(btns, {label="CROP", width=math.floor(bar_w * 0.090625), action=btn_actions[3]})
     end
     if quality_label ~= "" then
-        table.insert(btns, {label=quality_label, width=math.floor(bar_w * 0.11), action=function()
-            mp.commandv("script-message", "cycle-quality")
-        end})
+        table.insert(btns, {label=quality_label, kind="quality", width=math.floor(bar_w * 0.11),
+                            action=open_quality_menu})
     end
     if has_pl then
         table.insert(btns, {label="<", width=math.floor(bar_w * 0.055), action=btn_actions[5]})
@@ -232,6 +288,38 @@ local function fit_text(text, max_w, fs)
         cut = cut - 1
     end
     return text:sub(1, cut) .. "..."
+end
+
+-- The pop-up menu: a box above its button, the selected row filled and the
+-- choice in effect marked. Scrolls when there are more rows than fit.
+local function draw_popup(ass, x, bottom, min_top, max_right, fs)
+    local row_h = math.floor(fs * 1.5)
+    local pad   = math.floor(fs * 0.4)
+    local rows  = math.max(1, math.min(#popup.items, math.floor((bottom - min_top - pad * 2) / row_h)))
+    if popup.sel < popup.top then popup.top = popup.sel end
+    if popup.sel > popup.top + rows - 1 then popup.top = popup.sel - rows + 1 end
+
+    local longest = 0
+    for _, it in ipairs(popup.items) do longest = math.max(longest, #it.label) end
+    local w = math.floor(math.min(max_right * 0.5, fs * 0.62 * (longest + 2) + pad * 4))
+    local h = rows * row_h + pad * 2
+    x = math.min(x, max_right - w)
+    local y = bottom - h
+    draw_rect(ass, x, y, w, h, C_BLACK, A_OPAQUE, 2, C_WHITE)
+    for r = 0, rows - 1 do
+        local i   = popup.top + r
+        local it  = popup.items[i]
+        local ry  = y + pad + r * row_h
+        local sel = i == popup.sel
+        if sel then
+            draw_rect(ass, x + pad, ry, w - pad * 2, row_h, C_WHITE, A_OPAQUE, 0, C_WHITE)
+        end
+        local tc = sel and C_BLACK or C_WHITE
+        local cy = ry + math.floor(row_h / 2)
+        if it.current then draw_text(ass, x + pad * 2, cy, 4, ">", fs, tc, A_OPAQUE) end
+        draw_text(ass, x + pad * 2 + math.floor(fs * 1.24), cy, 4,
+                  fit_text(it.label, w - pad * 4 - fs * 1.24 + 1, fs), fs, tc, A_OPAQUE)
+    end
 end
 
 local function draw_menu()
@@ -314,6 +402,7 @@ local function draw_menu()
     local sleep_idx = #left_btns + 1
     local stop_idx  = #left_btns + 2
     local bx = lm
+    local popup_x = lm
     for i, btn in ipairs(left_btns) do
         local sel    = (focus_row == 1 and focus_btn == i)
         local fill_c = sel and C_WHITE or C_BLACK
@@ -323,6 +412,7 @@ local function draw_menu()
         draw_rect(ass, bx, btn_y, btn.width, btn_h, fill_c, fill_a, border, C_WHITE)
         draw_text(ass, bx + btn.width / 2, btn_y + btn_h / 2, 5,
                   btn.label, fs, text_c, A_OPAQUE)
+        if popup and popup.kind == btn.kind then popup_x = bx end
         bx = bx + btn.width + btn_gap
     end
 
@@ -343,14 +433,19 @@ local function draw_menu()
     draw_text(ass, stop_x + stop_w / 2, btn_y + btn_h / 2, 5,
               "STOP", fs, text_c, A_OPAQUE)
 
+    if popup then
+        draw_popup(ass, popup_x, btn_y - math.floor(fs * 0.4), math.floor(wh * 0.28), rm, fs)
+    end
+
     mp.set_osd_ass(ww, wh, ass.text)
 end
 
 local function reset_idle_timer()
     if idle_timer then idle_timer:kill() end
-    idle_timer = mp.add_timeout(MENU_TIMEOUT, function()
+    idle_timer = mp.add_timeout(popup and POPUP_TIMEOUT or MENU_TIMEOUT, function()
         if menu_visible then
             menu_visible = false
+            popup = nil
             mp.set_osd_ass(0, 0, "")
             if update_timer then update_timer:stop() end
             mp.remove_key_binding("menu-up")
@@ -366,6 +461,21 @@ end
 
 local function update_nav(action)
     reset_idle_timer()
+
+    if popup then
+        -- Left / Right move too, so the knob (which sends those) can pick.
+        if action == "enter" then
+            local it = popup.items[popup.sel]
+            popup = nil
+            it.action()
+        else
+            local step = (action == "up" or action == "left") and -1 or 1
+            popup.sel = (popup.sel - 1 + step) % #popup.items + 1
+        end
+        reset_idle_timer()
+        draw_menu()
+        return
+    end
 
     if action == "up" then
         focus_row = 0
@@ -408,14 +518,29 @@ local function update_nav(action)
         else
             btn_actions[4]()
         end
+        if popup then reset_idle_timer() end
     end
 
     draw_menu()
 end
 
-local function toggle_menu()
+local toggle_menu
+
+-- Back: out of the pop-up menu first, then the controls.
+local function menu_back()
+    if popup then
+        popup = nil
+        reset_idle_timer()
+        draw_menu()
+    else
+        toggle_menu()
+    end
+end
+
+toggle_menu = function()
     if menu_visible then
         menu_visible = false
+        popup = nil
         mp.set_osd_ass(0, 0, "")
         if update_timer then update_timer:stop() end
         if idle_timer   then idle_timer:kill()   end
@@ -436,13 +561,13 @@ local function toggle_menu()
         update_timer = mp.add_periodic_timer(0.5, draw_menu)
         reset_idle_timer()
 
-        mp.add_forced_key_binding("UP",    "menu-up",    function() update_nav("up")    end)
-        mp.add_forced_key_binding("DOWN",  "menu-down",  function() update_nav("down")  end)
+        mp.add_forced_key_binding("UP",    "menu-up",    function() update_nav("up")    end, {repeatable = true})
+        mp.add_forced_key_binding("DOWN",  "menu-down",  function() update_nav("down")  end, {repeatable = true})
         mp.add_forced_key_binding("LEFT",  "menu-left",  function() update_nav("left")  end, {repeatable = true})
         mp.add_forced_key_binding("RIGHT", "menu-right", function() update_nav("right") end, {repeatable = true})
         mp.add_forced_key_binding("ENTER", "menu-enter", function() update_nav("enter") end)
-        mp.add_forced_key_binding("ESC",   "menu-esc",   toggle_menu)
-        mp.add_forced_key_binding("BS",    "menu-bs",    toggle_menu)
+        mp.add_forced_key_binding("ESC",   "menu-esc",   menu_back)
+        mp.add_forced_key_binding("BS",    "menu-bs",    menu_back)
     end
 end
 

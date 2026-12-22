@@ -54,7 +54,7 @@ public:
     Q_INVOKABLE void load_playlists(bool forceRefresh = false);
     Q_INVOKABLE void load_playlist_videos(const QString &playlistId, bool forceRefresh = false);
 
-    // Maps the playback_resolution setting ("480p"/"720p"/"1080p", unknown → 480p)
+    // Maps the playback_resolution setting ("480p"/"720p"/"1080p", or the player's 360p; unknown → 480p)
     // to a yt-dlp format string. H.264 is preferred first for RPi hardware decode.
     Q_INVOKABLE QString ytdlFormatForResolution(const QString &resolution) const;
 

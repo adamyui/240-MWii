@@ -21,7 +21,13 @@ FocusScope {
     property int    savedPositionMs:  0
     property int    choiceIndex:      0
     property string errorMessage:     ""
-    property var    ytdlArgs:         []
+    property var    accountArgs:      []
+    // Picked in the player's QUALITY and SUBTITLE menus. Both last while this
+    // player is open (autoplayed videos included).
+    property string quality:          "480p"
+    property string subLang:          ""      // "" = off
+    property bool   pendingQualitySwitch: false
+    property int    switchPositionMs: 0
     property int    lastStartMs:      0   // what the last attempt started from, for retry
 
     // Track last non-null values during playback for robust save on exit
@@ -37,7 +43,24 @@ FocusScope {
         // Built per play, since autoplay moves `item` on to the next video.
         // Forced so it's right from the first frame; one argument each, so
         // commas in a title can't break anything.
-        var args = ytdlArgs.slice()
+        var args = ["--ytdl=yes", "--ytdl-format=" + youtubeBackend.ytdlFormatForResolution(quality)]
+                   .concat(accountArgs)
+        // Subtitles: English ones and YouTube's automatic captions in the
+        // video's own language ("-orig"). Not every language: with automatic
+        // captions on, that's a machine translation into 100+ of them. They're
+        // only fetched when picked.
+        args.push("--ytdl-raw-options-append=write-auto-subs=")
+        args.push("--ytdl-raw-options-append=sub-langs=en.*,.*-orig")
+        args.push("--ytdl-raw-options-append=extractor-args=youtube:skip=translated_subs")
+        if (subLang !== "") {
+            // After loadAndPlay's own --sid=no, so these win.
+            var base = subLang.split("-")[0]
+            args.push("--sid=auto", "--subs-with-matching-audio=yes", "--subs-fallback=no",
+                      "--slang=" + (base === subLang ? subLang : subLang + "," + base))
+        }
+        args.push("--script-opts-append=sub-menu=1",
+                  "--script-opts-append=quality=" + quality.toUpperCase(),
+                  "--script-opts-append=quality-options=360p:360P/480p:480P/720p:720P/1080p:1080P")
         if (item.title)
             args.push("--force-media-title=" + item.title)
         args.push("--script-opts-append=osc-show-title=yes")
@@ -140,7 +163,26 @@ FocusScope {
             if (ms > 0) playerRoot.lastKnownDurationMs = ms
         }
 
+        // A pick in the QUALITY menu ("" = the next one, from the phone app):
+        // quit mpv, then play again from the same spot (onPlaybackEnded).
+        function onQualityRequested(id) {
+            if (pendingQualitySwitch) return
+            quality = id !== "" ? id
+                    : quality === "480p" ? "720p" : quality === "720p" ? "1080p" : "480p"
+            switchPositionMs = mpvController.position > 0 ? mpvController.position
+                                                          : lastKnownPositionMs
+            pendingQualitySwitch = true
+            mpvController.stop()
+        }
+        function onSubtitlePicked(lang) { playerRoot.subLang = lang }
+
         function onPlaybackEnded(finalPositionMs, finalDurationMs, reason) {
+            if (pendingQualitySwitch) {
+                pendingQualitySwitch = false
+                playbackStarted = false
+                play(switchPositionMs)
+                return
+            }
             // yt-dlp missing/outdated or an unplayable stream surfaces as mpv exit
             // code 2 before any position event — show the error instead of leaving.
             if (reason === "failed" && !playbackStarted) {
@@ -168,14 +210,10 @@ FocusScope {
             goBack()
             return
         }
-        var resolution = appCore.get_setting(moduleRoot.moduleId, "playback_resolution") || "480p"
-        var args = ["--ytdl=yes", "--ytdl-format=" + youtubeBackend.ytdlFormatForResolution(resolution)]
+        quality = appCore.get_setting(moduleRoot.moduleId, "playback_resolution") || "480p"
         // Signed in: play as the account and mark the video watched, so
         // Recommended learns from what's watched here.
-        var accountArgs = youtubeBackend.ytdlPlaybackArgs()
-        for (var ai = 0; ai < accountArgs.length; ai++)
-            args.push(accountArgs[ai])
-        ytdlArgs = args
+        accountArgs = Array.from(youtubeBackend.ytdlPlaybackArgs())
 
         var resumeSetting = appCore.get_setting(moduleRoot.moduleId, "resume_playback") || "Ask"
         var saved = youtubeBackend.getSavedPosition(videoId)

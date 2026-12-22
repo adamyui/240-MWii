@@ -622,8 +622,12 @@ void MpvController::onIpcReadyRead() {
                         emit subtitleCycleRequested();
                     else if (msg == "cycle-audio")
                         emit audioCycleRequested();
-                    else if (msg == "cycle-quality")
-                        emit qualityCycleRequested();
+                    else if (msg == "set-quality" && args.size() > 1)
+                        emit qualityRequested(args[1].toString());
+                    else if (msg == "sub-picked" && args.size() > 1)
+                        emit subtitlePicked(args[1].toString());
+                    else if (msg == "tvguide-info-menu" && args.size() > 1)
+                        emit tvguideInfoMenuChanged(args[1].toString() == QLatin1String("1"));
                     else if (msg == "play-episode" && args.size() > 1)
                         emit episodeJumpRequested(args[1].toString());
                     else if (msg == "companion-state" && args.size() > 1)

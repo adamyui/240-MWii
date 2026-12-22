@@ -136,6 +136,12 @@ FocusScope {
     // Select presses it. Up / Back
     // close it, and it closes by itself 8 s after the last key.
     property bool infoOpen: false
+    property bool infoMenu: false       // its QUALITY menu is open too
+    onInfoOpenChanged: if (!infoOpen) infoMenu = false
+    readonly property var streamQualities: [
+        { id: "480p",  label: "480P" },  { id: "576p", label: "576P" },
+        { id: "720p",  label: "720P" },  { id: "1080p", label: "1080P" },
+        { id: "auto",  label: "ORIGINAL" } ]
 
     function showInfo() {
         if (!playing) return
@@ -149,6 +155,7 @@ FocusScope {
             next: a.nextTitle || "", nextTime: a.nextStart ? fmtTime(a.nextStart) : "",
             crop: !mpvController.cropButtonHidden(),
             quality: a.remoteProgram ? tvGuideBackend.streamQualityLabel() : "",
+            qualities: streamQualities,
             hint: root.hints.select + ":PRESS  " + root.hints.back + ":CLOSE",
             colors: { bg: String(root.surfaceColor), acc: String(root.accentColor),
                       text: String(root.primaryColor), sec: String(root.secondaryColor),
@@ -186,6 +193,12 @@ FocusScope {
         var k = event.key
         var key = (k === Qt.Key_Left) ? "left" : (k === Qt.Key_Right) ? "right"
                 : (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) ? "enter" : ""
+        // The QUALITY menu takes Up / Down as well, and Back closes only it.
+        if (infoMenu && key === "") {
+            key = (k === Qt.Key_Up) ? "up" : (k === Qt.Key_Down) ? "down"
+                : (k === Qt.Key_Escape || k === Qt.Key_Back || k === Qt.Key_Backspace) ? "back" : ""
+            if (key === "back" && event.isAutoRepeat) return true
+        }
         if (key !== "") {
             if (!(key === "enter" && event.isAutoRepeat))
                 mpvController.scriptMessage([ "tvguide-info-key", key ])
@@ -389,11 +402,14 @@ FocusScope {
             watchRoot.infoOpen = false
             infoTimer.stop()
         }
-        // 240-MWii: the card's QUALITY button. Step the Jellyfin stream
-        // quality and tune in again at the live spot, as a channel change does.
-        function onQualityCycleRequested() {
+        function onTvguideInfoMenuChanged(open) { watchRoot.infoMenu = open && watchRoot.infoOpen }
+        // 240-MWii: a pick in the card's QUALITY menu ("" = the next one, from
+        // the phone app). Switch the Jellyfin stream quality and tune in again
+        // at the live spot, as a channel change does.
+        function onQualityRequested(id) {
             if (!watchRoot.playing || !watchRoot.airing.remoteProgram) return
-            tvGuideBackend.cycleStreamQuality()
+            if (id === "") tvGuideBackend.cycleStreamQuality()
+            else tvGuideBackend.setStreamQuality(id)
             watchRoot.retune()
         }
         function onPositionChanged(ms) {

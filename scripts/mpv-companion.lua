@@ -82,7 +82,14 @@ mp.register_script_message("companion-press", function(name)
         else mp.command("no-osd cycle audio") end
     elseif name == "sub" then
         if sub_cycle then mp.commandv("script-message", "cycle-sub")
-        else mp.command("no-osd cycle sub") end
+        else
+            mp.command("no-osd cycle sub")
+            -- As picking it in the on-screen menu does (mpv-osc.lua).
+            mp.add_timeout(0.1, function()
+                mp.commandv("script-message", "sub-picked",
+                            mp.get_property("current-tracks/sub/lang", "") or "")
+            end)
+        end
     elseif name == "crop" then
         mp.command("no-osd cycle-values panscan 0 1")
     end

@@ -533,7 +533,7 @@ QString CompanionServer::runCommand(const QJsonObject &c) {
             return QStringLiteral("CROP DOESN'T WORK HERE");
         m_mpv->scriptMessage({ QStringLiteral("companion-press"), cmd });
     } else if (cmd == QLatin1String("quality")) {
-        emit m_mpv->qualityCycleRequested();
+        emit m_mpv->qualityRequested(QString());   // the next one
     } else if (cmd == QLatin1String("stop")) {
         // Live TV has no stop: Back goes to the guide.
         if (live) m_input->triggerAction(QStringLiteral("back"));

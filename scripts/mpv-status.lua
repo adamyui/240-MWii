@@ -399,9 +399,13 @@ mp.observe_property("osd-dimensions", "native", function() render_mini() end)
 --                                        same, but a turn past either end
 --                                        closes the card and tells the app
 --                                        (script-message tvguide-info-closed)
+-- While the QUALITY menu is open the keys move in it instead (up / down / back
+-- too); "tvguide-info-menu 1|0" tells the app when that is. A pick is sent as
+-- "set-quality <id>".
 -- json: { num, name, title, subtitle, start, end (epoch ms), next, nextTime,
 --         crop (bool: CROP available), quality (Jellyfin stream quality, e.g.
---         "480P", or "" for none), hint, colors: { bg, acc, text, sec, dim } }
+--         "480P", or "" for none), qualities ([{ id, label }], the pop-up menu
+--         QUALITY opens), hint, colors: { bg, acc, text, sec, dim } }
 -- A panel at the bottom: channel, then the program's title and episode,
 -- its time slot with a bar for how far into it we are, what's on next, the
 -- current audio / subtitle tracks, and the buttons: AUDIO, SUBTITLE (when
@@ -412,6 +416,7 @@ info.z = 9
 local info_data = nil
 local info_timer = nil
 local info_focus = 1
+local info_menu = nil      -- QUALITY menu: the selected row, or nil when closed
 local sleep_at = tonumber(mp.get_opt("sleep-at") or "0") or 0
 
 local function track_str(kind)
@@ -442,6 +447,21 @@ local function sleep_label()
     return "SLEEP " .. math.ceil(left / 60)
 end
 
+local function set_info_menu(sel)
+    if (sel ~= nil) ~= (info_menu ~= nil) then
+        mp.commandv("script-message", "tvguide-info-menu", sel and "1" or "0")
+    end
+    info_menu = sel
+end
+
+local function open_quality_menu()
+    local sel = 1
+    for i, q in ipairs(info_data.qualities or {}) do
+        if q.label == info_data.quality then sel = i end
+    end
+    if #(info_data.qualities or {}) > 0 then set_info_menu(sel) end
+end
+
 -- The card's buttons, in order: { label, action }.
 local function info_buttons()
     local b = {
@@ -453,10 +473,10 @@ local function info_buttons()
     if info_data and info_data.crop then
         b[#b + 1] = { label = "CROP", action = function() mp.command("no-osd cycle-values panscan 0 1") end }
     end
-    -- 240-MWii: a Jellyfin program's stream quality; the app steps it and
-    -- retunes (the card closes with the old player).
+    -- 240-MWii: a Jellyfin program's stream quality. Picking another in its
+    -- menu makes the app retune (the card closes with the old player).
     if info_data and (info_data.quality or "") ~= "" then
-        b[#b + 1] = { label = info_data.quality, action = function() mp.commandv("script-message", "cycle-quality") end }
+        b[#b + 1] = { label = info_data.quality, menu = true, action = open_quality_menu }
     end
     b[#b + 1] = { label = sleep_label(), action = function() mp.commandv("script-message", "sleep-cycle") end }
     return b
@@ -560,6 +580,7 @@ local function render_info()
     if info_focus > #btns then info_focus = #btns end
     if info_focus < 1 then info_focus = 1 end
     local bx = x0 + pad
+    local menuX = bx
     for i, b in ipairs(btns) do
         local bw = nfs * 0.6 * (#b.label + 2)
         if i == info_focus then
@@ -568,9 +589,30 @@ local function render_info()
             outline(bx, y, bw, btnH, TXT, thick)
         end
         text(5, bx + bw / 2, y + btnH / 2, nfs, i == info_focus and BG or TXT, ass_escape(b.label))
+        if b.menu then menuX = bx end
         bx = bx + bw + pad
     end
     text(6, x0 + pw - pad, y + btnH / 2, nfs, DIM, fit(d.hint or "", math.max(10, x0 + pw - pad - bx), nfs))
+
+    -- The QUALITY menu, above its button: the selected row filled, the
+    -- quality in effect marked.
+    if info_menu then
+        local rows, longest = d.qualities or {}, 0
+        for _, q in ipairs(rows) do longest = math.max(longest, #q.label) end
+        local rowH, mp_ = nfs * 1.6, nfs * 0.4
+        local mw = nfs * 0.6 * (longest + 3) + mp_ * 2
+        local mh = #rows * rowH + mp_ * 2
+        local my = y - mp_ - mh
+        rect(menuX, my, mw, mh, BG)
+        outline(menuX, my, mw, mh, TXT, thick)
+        for i, q in ipairs(rows) do
+            local ry = my + mp_ + (i - 1) * rowH
+            local col = i == info_menu and BG or TXT
+            if i == info_menu then rect(menuX + mp_, ry, mw - mp_ * 2, rowH, TXT) end
+            text(4, menuX + mp_ * 2, ry + rowH / 2, nfs, col,
+                 (q.label == d.quality and "> " or "\\h\\h") .. ass_escape(q.label))
+        end
+    end
 
     info.data = table.concat(ev, "\n")
     info:update()
@@ -587,12 +629,30 @@ end)
 
 mp.register_script_message("tvguide-info-hide", function()
     info_data = nil
+    set_info_menu(nil)
     if info_timer then info_timer:kill(); info_timer = nil end
     info:remove()
 end)
 
 mp.register_script_message("tvguide-info-key", function(key)
     if not info_data then return end
+    if info_menu then
+        local rows = info_data.qualities or {}
+        if key == "enter" then
+            local q = rows[info_menu]
+            set_info_menu(nil)
+            if q and q.label ~= info_data.quality then
+                mp.commandv("script-message", "set-quality", q.id)
+            end
+        elseif key == "back" then
+            set_info_menu(nil)
+        elseif #rows > 0 then
+            local back = key == "up" or key == "left" or key == "knob-left"
+            set_info_menu((info_menu - 1 + (back and -1 or 1)) % #rows + 1)
+        end
+        render_info()
+        return
+    end
     local btns = info_buttons()
     if key == "knob-left" or key == "knob-right" then
         local to = info_focus + (key == "knob-right" and 1 or -1)
