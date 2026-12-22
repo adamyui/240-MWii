@@ -155,7 +155,8 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   measures its loudness with an astats filter, asked over its IPC socket).
   A paused video has no sound, so there the colors just change on their
   own. Once the field is full, it moves between four states at random, 20 to
-  35 seconds each and never the same one twice in a row: *cruise* (full field,
+  35 seconds each and never the same one twice in a row, while the number of
+  stars drifts slowly up and down (around 160): *cruise* (full field,
   straight ahead), *calm* (stars thin out while the music is quiet and fill
   back in as it builds), *pulse* (every star brightens on the beat) and *turn*
   (the camera slowly rolls and turns). Without music, calm stays thin and

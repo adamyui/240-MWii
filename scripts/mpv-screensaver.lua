@@ -48,7 +48,7 @@ local start_t = 0   -- activation time, for the splits
 -- rolls and turns).
 local STARFIELD = (mp.get_opt("screensaver_style") or "") == "starfield"
 local STAR_LINES = 240
-local STAR_FEW, STAR_MAX = 14, 320
+local STAR_FEW, STAR_MAX = 14, 160   -- STAR_MAX: average once full, drifts 35% either way
 local STAR_CALM, STAR_FULL = 20.0, 120.0
 -- white, blue, pink, yellow, green as ASS BBGGRR
 local STAR_COLORS = { "FFFFFF", "FFB45A", "D85AFF", "5AE4FF", "7EFF5A" }
@@ -61,6 +61,7 @@ local star_mood, star_next_mood = "cruise", STAR_FULL
 local star_calm, star_pulse, star_turn = 0, 0, 0   -- how far each has faded in
 local star_roll, star_yaw, star_pitch = 0, 0, 0    -- camera, per second
 local star_bright = 1
+local star_drift = 0   -- where the star count's drift starts
 
 -- Move to another state (never the same one twice in a row).
 local function star_pick_mood()
@@ -94,6 +95,7 @@ local function star_start()
     star_mood, star_next_mood = "cruise", STAR_FULL
     star_calm, star_pulse, star_turn = 0, 0, 0
     star_bright = 1
+    star_drift = math.random() * 6.28
     stars = {}
     for i = 1, STAR_FEW do
         stars[i] = {}
@@ -115,7 +117,10 @@ local function star_step(dt, aspect)
     -- Extra stars aren't cut off when it thins out: they just don't come back
     -- once they've passed.
     local density = 1 - star_calm * 0.8
-    local want = math.floor((STAR_FEW + (STAR_MAX - STAR_FEW) * g * g) * density + 0.5)
+    -- The full field also drifts slowly above and below STAR_MAX.
+    local drift = 1 + 0.35 * g * (0.6 * math.sin(star_t * 0.16 + star_drift)
+                                  + 0.4 * math.sin(star_t * 0.37 + star_drift * 2))
+    local want = math.floor((STAR_FEW + (STAR_MAX - STAR_FEW) * g * g) * density * drift + 0.5)
     for _ = 1, math.ceil(dt * 120) do
         if #stars >= want then break end
         local s = {}

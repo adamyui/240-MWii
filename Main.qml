@@ -962,7 +962,7 @@ Window {
             readonly property int lowW: Math.max(1, Math.round(lowH * width / Math.max(1, height)))
             readonly property var palette: ["#FFFFFF", "#5AB4FF", "#FF5AD8", "#FFE45A", "#5AFF7E"]
             readonly property int fewStars: 14
-            readonly property int maxStars: 320
+            readonly property int maxStars: 160      // average once full; drifts 35% either way
             readonly property real calmSec: 20      // only a few white stars until then
             readonly property real fullSec: 120     // full field by then
 
@@ -981,6 +981,7 @@ Window {
             readonly property var moods: ["cruise", "calm", "pulse", "turn"]
             property string mood: "cruise"
             property real nextMood: fullSec
+            property real driftPhase: 0     // where the star count's drift starts
             property real calmAmount: 0     // how far each state has faded in
             property real pulseAmount: 0
             property real turnAmount: 0
@@ -1029,6 +1030,7 @@ Window {
                 bright = 1
                 mood = "cruise"
                 nextMood = fullSec
+                driftPhase = Math.random() * 6.28
                 calmAmount = 0
                 pulseAmount = 0
                 turnAmount = 0
@@ -1097,7 +1099,10 @@ Window {
                 // fewer in the calm state while the music is calm. Extra stars
                 // aren't cut off: they just don't come back once they've passed.
                 var density = 1 - calmAmount * 0.88 * (1 - fullness)
-                var want = Math.round((fewStars + (maxStars - fewStars) * g * g) * density)
+                // The full field also drifts slowly above and below maxStars.
+                var drift = 1 + 0.35 * g * (0.6 * Math.sin(elapsed * 0.16 + driftPhase)
+                                            + 0.4 * Math.sin(elapsed * 0.37 + driftPhase * 2))
+                var want = Math.round((fewStars + (maxStars - fewStars) * g * g) * density * drift)
                 var list = stars
                 for (var add = Math.ceil(dt * 120); add > 0 && list.length < want; add--) {
                     var n = {}
