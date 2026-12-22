@@ -151,6 +151,7 @@ public slots:
 
 signals:
     void readyChanged();
+    void scheduleChanged();      // re-rolled, from the guide or the phone app
     void musicLevelChanged();
     void scanProgress(int done, int total);
     void errorOccurred(const QString &message);

@@ -74,6 +74,7 @@ add_executable(240mp
     src/update/UpdateManager.cpp
     src/network/WifiManager.cpp
     src/network/BluetoothManager.cpp
+    src/companion/CompanionServer.cpp
     $<$<BOOL:${APPLE}>:src/util/MacosUtils.mm>
 )
 
@@ -155,6 +156,7 @@ if(APPLE)
         "${CMAKE_SOURCE_DIR}/modules"
         "${CMAKE_SOURCE_DIR}/assets"
         "${CMAKE_SOURCE_DIR}/scripts"
+        "${CMAKE_SOURCE_DIR}/companion"
         DESTINATION "240mp.app/Contents/Resources"
         COMPONENT Runtime)
 
@@ -182,6 +184,7 @@ else()
         "${CMAKE_SOURCE_DIR}/modules"
         "${CMAKE_SOURCE_DIR}/assets"
         "${CMAKE_SOURCE_DIR}/scripts"
+        "${CMAKE_SOURCE_DIR}/companion"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/240mp"
         COMPONENT Runtime)
 endif()

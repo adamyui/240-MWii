@@ -131,6 +131,7 @@ void MpvController::loadAndPlay(const QString &url, float startSeconds,
     m_duration    = 0;
     m_playlistPos = -1;
     m_paused      = false;
+    m_companionState.clear();
     m_lastEndFileReason.clear();
     m_pendingStartClear = false;
 
@@ -200,6 +201,13 @@ void MpvController::loadAndPlay(const QString &url, float startSeconds,
         const QString statusScript = m_appRoot + "/scripts/mpv-status.lua";
         if (oscMode != "ambient" && !imageContent && QFile::exists(statusScript))
             args << QString("--script=%1").arg(statusScript);
+    }
+
+    // 240-MWii: what the phone app shows and presses (tracks, crop, mute).
+    {
+        const QString companionScript = m_appRoot + "/scripts/mpv-companion.lua";
+        if (!imageContent && QFile::exists(companionScript))
+            args << QString("--script=%1").arg(companionScript);
     }
 
     // Screen saver Lua script — only loaded when the user has opted in via the
@@ -618,6 +626,9 @@ void MpvController::onIpcReadyRead() {
                         emit qualityCycleRequested();
                     else if (msg == "play-episode" && args.size() > 1)
                         emit episodeJumpRequested(args[1].toString());
+                    else if (msg == "companion-state" && args.size() > 1)
+                        m_companionState = QJsonDocument::fromJson(args[1].toString().toUtf8())
+                                               .object().toVariantMap();
                     else if (msg == "sleep-cycle")
                         cycleSleepTimer();
                     else if (msg == "tvguide-info-closed")
@@ -640,6 +651,7 @@ void MpvController::onIpcReadyRead() {
             // mpv's first report is just where this video started; only a
             // change after it (Volume +/-) is the user's choice.
             const int v = qRound(data.toDouble());
+            m_currentVolume = v;
             if (!m_volumeSeen) {
                 m_volumeSeen = true;
                 if (m_volume < 0) continue;

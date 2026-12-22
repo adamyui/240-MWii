@@ -5,6 +5,7 @@
 #include <QTimer>
 #include <QJsonArray>
 #include <QStringList>
+#include <QVariantMap>
 
 class AppCore;
 class DisplayHandoff;
@@ -25,6 +26,14 @@ public:
     int position()    const { return m_position;    }
     int duration()    const { return m_duration;    }
     int playlistPos() const { return m_playlistPos; }
+
+    // 240-MWii phone app (src/companion/CompanionServer.cpp).
+    bool isPlaying() const { return m_process && m_ipc->state() == QLocalSocket::ConnectedState; }
+    bool paused() const { return m_paused; }
+    int  currentVolume() const { return m_currentVolume; }
+    // Tracks, crop, mute and quality, as scripts/mpv-companion.lua last
+    // reported them for this video (empty before the first report).
+    QVariantMap companionState() const { return m_companionState; }
 
     Q_INVOKABLE void loadAndPlay(const QString &url, float startSeconds,
                                   int audioTrack, int subTrack,
@@ -163,6 +172,8 @@ private:
     // "player_volume"). -1 = never changed: mpv's own default applies.
     int           m_volume         = -1;
     int           m_savedVolume    = -1;
+    int           m_currentVolume  = 100;     // what mpv last reported
+    QVariantMap   m_companionState;
     bool          m_volumeSeen     = false;   // mpv's first report this video
     void          saveVolume();
     QString       m_appRoot;

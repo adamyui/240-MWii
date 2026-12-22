@@ -248,6 +248,18 @@ FocusScope {
             moduleId: ""
         })
 
+        // PHONE APP: the web server the phone's remote and TV guide use
+        // (src/companion/CompanionServer.cpp). OFF unpairs every phone.
+        items.push({
+            type: "list_single",
+            key: "phone_app",
+            label: "Phone App",
+            options: ["OFF", "ON"],
+            value: appSettings["phone_app"] === "ON" ? "ON" : "OFF",
+            description: "On your phone's browser open " + (appCore.localIpAddress() || "<this ip>") + ":2400\nTurning it off unpairs every phone",
+            moduleId: ""
+        })
+
         // HDMI RESOLUTION (240-MWii): the screen mode on HDMI, applied when
         // 240-MP starts (src/main.cpp), remembered per screen; videos play in
         // the same mode. Only shown on HDMI (the screen it applies to).

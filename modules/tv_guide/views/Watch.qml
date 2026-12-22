@@ -86,6 +86,22 @@ FocusScope {
         startTimer.restart()
     }
 
+    // Start again with whatever is on now (a new quality or schedule).
+    function retune() {
+        var wasPlaying = playing
+        playing = false                  // the old player's end is ignored
+        retuneTimer.stop()
+        startTimer.stop()
+        lastPlayEnd = 0
+        failures = 0
+        tune()
+        if (wasPlaying && !startTimer.running) mpvController.stop()
+    }
+    Connections {   // re-rolled from the phone app
+        target: tvGuideBackend
+        function onScheduleChanged() { watchRoot.retune() }
+    }
+
     // CH+ / CH-: retune to the next / previous channel (wraps around).
     function changeChannel(delta) {
         var n = tvGuideBackend.channels().length
@@ -378,13 +394,7 @@ FocusScope {
         function onQualityCycleRequested() {
             if (!watchRoot.playing || !watchRoot.airing.remoteProgram) return
             tvGuideBackend.cycleStreamQuality()
-            watchRoot.playing = false        // the old player's end is ignored
-            retuneTimer.stop()
-            startTimer.stop()
-            watchRoot.lastPlayEnd = 0
-            watchRoot.failures = 0
-            watchRoot.tune()
-            if (!startTimer.running) mpvController.stop()
+            watchRoot.retune()
         }
         function onPositionChanged(ms) {
             if (watchRoot.miniOpen && watchRoot.playing && !watchRoot.miniSent)

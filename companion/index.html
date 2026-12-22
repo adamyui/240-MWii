@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0A0094">
+<title>240-MP</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+
+<main id="pair" class="screen" hidden>
+  <h1>240-MP</h1>
+  <p id="pairText">CONNECT THIS PHONE TO YOUR TV</p>
+  <button id="pairStart" class="btn wide">SHOW A CODE ON THE TV</button>
+  <form id="pairForm" hidden>
+    <label for="pairCode">TYPE THE CODE ON THE TV</label>
+    <input id="pairCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required>
+    <button class="btn wide">CONNECT</button>
+  </form>
+  <p id="pairError" class="error" role="alert"></p>
+</main>
+
+<div id="app" hidden>
+  <main id="guideTab" class="tab">
+    <section id="info" aria-label="Program">
+      <div class="row spread small">
+        <span id="infoChannel" class="acc clip"></span>
+        <span id="infoTag" class="tag"></span>
+      </div>
+      <h1 id="infoTitle"></h1>
+      <p id="infoEpisode" class="sec"></p>
+      <div id="infoBar" class="bar"><div></div></div>
+      <div class="row spread small sec">
+        <span id="infoTime"></span>
+        <span id="infoLeft"></span>
+      </div>
+      <p id="infoNext" class="small dim clip"></p>
+      <div id="infoPick" class="row" hidden>
+        <button id="watchBtn" class="btn grow clip"></button>
+        <button id="unpickBtn" class="btn">CLOSE</button>
+      </div>
+      <div id="infoLive">
+        <div class="row">
+          <button class="btn grow" data-key="channel_down">CH -</button>
+          <button class="btn grow" data-key="channel_up">CH +</button>
+          <button class="btn grow" data-key="left">LAST</button>
+          <button class="btn grow" data-key="volume_down" data-repeat>VOL -</button>
+          <button class="btn grow" data-key="volume_up" data-repeat>VOL +</button>
+        </div>
+        <div class="row options"></div>
+      </div>
+    </section>
+    <section id="guide" aria-label="TV guide" tabindex="0">
+      <div id="grid"></div>
+      <p id="guideMsg" hidden></p>
+    </section>
+    <div id="guideTools" class="row">
+      <button id="nowBtn" class="btn grow">NOW</button>
+      <button id="rerollBtn" class="btn grow">NEW SCHEDULE</button>
+    </div>
+  </main>
+
+  <main id="remoteTab" class="tab" hidden>
+    <section id="player" aria-label="Now playing">
+      <div class="row spread small">
+        <span id="plModule" class="acc clip"></span>
+        <span id="plTag" class="tag"></span>
+      </div>
+      <h1 id="plTitle"></h1>
+      <p id="plShow" class="sec clip"></p>
+      <div id="plSeek">
+        <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Position">
+        <div class="row spread small sec"><span id="plPos"></span><span id="plDur"></span></div>
+        <div class="row">
+          <button class="btn grow" data-jump="-30000">-30S</button>
+          <button class="btn grow" data-jump="-10000">-10S</button>
+          <button id="pauseBtn" class="btn grow2" data-cmd="pause">PAUSE</button>
+          <button class="btn grow" data-jump="10000">+10S</button>
+          <button class="btn grow" data-jump="30000">+30S</button>
+        </div>
+      </div>
+      <div class="row options"></div>
+    </section>
+    <section id="pad" aria-label="Remote">
+      <div class="col">
+        <button class="btn" data-key="volume_up" data-repeat>VOL<br>+</button>
+        <button class="btn" id="muteBtn" data-cmd="mute">MUTE</button>
+        <button class="btn" data-key="volume_down" data-repeat>VOL<br>-</button>
+      </div>
+      <div id="dpad">
+        <button class="btn up"    data-key="up"    data-repeat aria-label="Up"><i></i></button>
+        <button class="btn left"  data-key="left"  data-repeat aria-label="Left"><i></i></button>
+        <button class="btn ok"    data-key="select">OK</button>
+        <button class="btn right" data-key="right" data-repeat aria-label="Right"><i></i></button>
+        <button class="btn down"  data-key="down"  data-repeat aria-label="Down"><i></i></button>
+      </div>
+      <div class="col">
+        <button class="btn" data-key="channel_up">CH<br>+</button>
+        <button class="btn" data-key="back">BACK</button>
+        <button class="btn" data-key="channel_down">CH<br>-</button>
+      </div>
+    </section>
+    <div class="row">
+      <button class="btn grow" data-cmd="home">HOME</button>
+      <button id="stopBtn" class="btn grow" data-cmd="stop">STOP</button>
+    </div>
+  </main>
+
+  <nav>
+    <button id="navGuide">GUIDE</button>
+    <button id="navRemote">REMOTE</button>
+  </nav>
+</div>
+
+<div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
+  <div class="row spread"><h2 id="sheetTitle" class="clip"></h2><button id="sheetClose" class="btn">CLOSE</button></div>
+  <div id="sheetBody"></div>
+</div>
+<div id="toast" role="status" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>

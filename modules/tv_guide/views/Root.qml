@@ -63,7 +63,42 @@ FocusScope {
         }
     }
 
+    // 240-MWii phone app (Main.qml companionTune): watch channel `index`, now
+    // or as soon as the guide has been read.
+    property int pendingTune: -1
+    function companionTune(index) {
+        var it = internalLoader.item
+        if (it && typeof it.tuneChannel === "function") {     // already watching
+            if (it.channel !== index) it.tuneChannel(index)
+            return
+        }
+        pendingTune = index
+        tuneTimer.restart()
+    }
+    function tryTune() {
+        var it = internalLoader.item
+        if (pendingTune < 0 || !it || typeof it.openChannel !== "function") return
+        if (!tvGuideBackend.ready || it.channels.length === 0) return
+        var index = pendingTune
+        pendingTune = -1
+        it.openChannel(index)
+    }
+    // Off the signal / load handlers, so a view is never swapped from inside
+    // its own code.
+    Timer { id: tuneTimer; interval: 1; onTriggered: moduleRoot.tryTune() }
+    Connections {
+        target: tvGuideBackend
+        function onReadyChanged() { if (moduleRoot.pendingTune >= 0) tuneTimer.restart() }
+        // No guide to tune: end the other module's video, whose player is gone.
+        function onErrorOccurred(message) {
+            if (moduleRoot.pendingTune < 0) return
+            moduleRoot.pendingTune = -1
+            mpvController.stop()
+        }
+    }
+
     Component.onCompleted: {
         navigateTo("Guide.qml", {})
+        if (navParams.tuneChannel !== undefined) companionTune(navParams.tuneChannel)
     }
 }

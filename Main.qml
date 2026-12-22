@@ -484,6 +484,77 @@ Window {
     property var appCurrentParams: ({})
     property bool _startupNavigated: false
 
+    // --- PHONE APP (240-MWii, src/companion/CompanionServer.cpp) ---
+    // The server calls these by name. Typed, so C++ gets plain strings back
+    // (see knobStep). JSON: what's open, for the phone's screens.
+    //
+    // The player on screen: the TV Guide's channel (Watch.qml) or a module's
+    // Player, found from the focus up like knobStep does.
+    function companionView() {
+        for (var h = root.activeFocusItem; h; h = h.parent)
+            if (typeof h.tuneChannel === "function" || h.itemTitle !== undefined
+                    || h.videoTitle !== undefined) return h
+        return null
+    }
+    function companionInfo(): string {
+        var v = companionView()
+        var m = moduleLoader.item
+        var list = v ? v.episodeList : null
+        var show = list ? String(list.show || "") : ""
+        // "S1 E2" in front of the title, when the list has it.
+        var title = v ? String(v.itemTitle || v.videoTitle || "") : ""
+        if (list && list.items) {
+            for (var i = 0; i < list.items.length; i++) {
+                var it = list.items[i]
+                if (it.id !== list.current) continue
+                show += (it.s > 0 ? "  S" + it.s : "  SP") + " E" + it.e
+                break
+            }
+        }
+        return JSON.stringify({
+            module: m && m.moduleName ? String(m.moduleName) : "",
+            guideChannel: v && typeof v.tuneChannel === "function" ? v.channel : -1,
+            title: title, show: show,
+            skip: !!(v && v.activeSegment), episodes: !!list,
+            theme: { bg: String(root.surfaceColor), acc: String(root.accentColor),
+                     text: String(root.primaryColor), sec: String(root.secondaryColor),
+                     dim: String(root.tertiaryColor) } })
+    }
+    function companionEpisodes(): string {
+        var v = companionView()
+        return JSON.stringify(v && v.episodeList ? v.episodeList : ({}))
+    }
+    // Watch a TV Guide channel, from wherever the app is. "" = done.
+    function companionTune(index: int): string {
+        if (idleTracker.scriptActive) return "A GAME OR SCRIPT IS RUNNING"
+        root.dismissScreenSaver()
+        idleTracker.resetActivity()
+        var m = moduleLoader.item
+        if (m && typeof m.companionTune === "function") {
+            m.companionTune(index)
+            return ""
+        }
+        var entry = appCore.module_entry_point("com.240mp.tv_guide")
+        if (!entry) return "THE TV GUIDE ISN'T INSTALLED"
+        // Back from the guide then goes to the home screen.
+        root.appNavStack = [{ source: Qt.resolvedUrl("views/ModuleList.qml"), params: {}, listState: {} }]
+        root.appCurrentParams = {}
+        // A video playing in another module is replaced by the channel's.
+        moduleLoader.setSource(entry, { "navParams": { tuneChannel: index } })
+        return ""
+    }
+    // To the home screen, stopping whatever plays.
+    function companionHome(unused: int): string {
+        if (idleTracker.scriptActive) return "A GAME OR SCRIPT IS RUNNING"
+        root.dismissScreenSaver()
+        idleTracker.resetActivity()
+        root.appNavStack = []
+        root.appCurrentParams = {}
+        moduleLoader.setSource("views/ModuleList.qml")
+        mpvController.stop()
+        return ""
+    }
+
     // --- MPV PLAYBACK TRACKING ---
     // Block the screen saver while mpv is playing so it never flashes during or
     // immediately after playback. The core guard is in IdleTracker (mpvActive
@@ -582,6 +653,37 @@ Window {
                 moduleLoader.setSource(prev.source, { "navParams": prev.params, "navListState": prev.listState || {} })
             }
 
+        }
+    }
+
+    // --- PHONE APP PAIRING CODE ---
+    // Over a video mpv draws it instead (scripts/mpv-companion.lua).
+    Rectangle {
+        z: 10001
+        visible: companionServer ? companionServer.pairingCode !== "" : false
+        anchors.centerIn: parent
+        width: root.sw * 0.62
+        height: root.sh * 0.32
+        color: root.surfaceColor
+        border.width: Math.max(2, root.sh * 0.005)
+        border.color: root.accentColor
+        Column {
+            anchors.centerIn: parent
+            spacing: root.sh * 0.03
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "PHONE APP CODE"
+                color: root.secondaryColor
+                font.family: root.globalFont
+                font.pixelSize: root.sh * 0.04
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: companionServer ? companionServer.pairingCode : ""
+                color: root.primaryColor
+                font.family: root.globalFont
+                font.pixelSize: root.sh * 0.12
+            }
         }
     }
 

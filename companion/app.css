@@ -1,0 +1,182 @@
+@font-face { font-family: VCR; src: url(/font.ttf); font-display: block; }
+
+/* The TV's color theme; app.js replaces these with the one in use. */
+:root {
+  --bg: #0A0094; --text: #FFFFFF; --sec: #C2BFE4; --dim: #8480C9; --acc: #AECFFF;
+  --slot: 132px;      /* half an hour of the guide */
+  --chan: 92px;       /* the channel column */
+}
+
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+body {
+  background: var(--bg); color: var(--text);
+  font: 16px/1.25 VCR, monospace; text-transform: uppercase;
+  -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none;
+}
+button, input { font: inherit; color: inherit; text-transform: inherit; }
+h1 { font-size: 24px; font-weight: normal; line-height: 1.15; }
+h2 { font-size: 18px; font-weight: normal; }
+
+.small { font-size: 14px; }
+.acc { color: var(--acc); }
+.sec { color: var(--sec); }
+.dim { color: var(--sec); }
+.clip { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
+.tag:not(:empty) { background: var(--acc); color: var(--bg); padding: 1px 6px; flex: none; }
+.row { display: flex; gap: 6px; align-items: center; }
+.spread { justify-content: space-between; }
+.grow { flex: 1 1 0; min-width: 0; }
+.grow2 { flex: 1.6 1 0; min-width: 0; }
+
+.btn {
+  background: transparent; border: 2px solid var(--dim); border-radius: 0;
+  min-height: 44px; padding: 4px 6px; touch-action: manipulation; font-size: 14px;
+}
+.btn:active, .btn.on { background: var(--acc); border-color: var(--acc); color: var(--bg); }
+.btn:disabled { opacity: .35; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: -4px; }
+.wide { width: 100%; }
+
+/* Pairing */
+.screen { height: 100%; padding: 15vh 32px 0; text-align: center; }
+.screen > * { margin-bottom: 24px; }
+.screen h1 { font-size: 44px; color: var(--acc); }
+#pairForm > * { margin-bottom: 16px; display: block; width: 100%; }
+#pairCode {
+  background: transparent; border: 2px solid var(--acc); border-radius: 0; height: 64px;
+  font-size: 32px; letter-spacing: 8px; text-align: center; user-select: text; -webkit-user-select: text;
+}
+.error { color: var(--acc); min-height: 1.25em; }
+
+/* Layout */
+#app { height: 100%; display: flex; flex-direction: column; padding-top: env(safe-area-inset-top); }
+.tab { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+nav { display: flex; border-top: 2px solid var(--dim); padding-bottom: env(safe-area-inset-bottom); }
+nav button { flex: 1; height: 52px; background: none; border: 0; color: var(--sec); }
+nav button[aria-current] { background: var(--acc); color: var(--bg); }
+
+/* Top half: the program */
+#info, #player { padding: 12px 14px; display: flex; flex-direction: column; gap: 7px; }
+#info { flex: 0 0 auto; min-height: 44%; }
+#info h1, #plTitle {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  overflow-wrap: anywhere;
+}
+#infoEpisode {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.bar { height: 12px; border: 2px solid var(--sec); padding: 2px; }
+.bar div { height: 100%; width: 0; background: var(--acc); }
+#infoPick, #infoLive { margin-top: auto; }
+#infoLive .row + .row { margin-top: 6px; }
+.options { flex-wrap: wrap; }
+.options:empty { display: none; }
+.options .btn { flex: 1 1 30%; min-width: 0; min-height: 44px; line-height: 1.15; }
+.options .btn small { display: block; font-size: 12px; opacity: .8; }
+
+/* Bottom half: the guide. One scroller; the times and channels stick. */
+#guide { flex: 1; min-height: 0; overflow: auto; border-top: 2px solid var(--dim); overscroll-behavior: contain; }
+#grid { position: relative; width: max-content; }
+.times, .chan { display: flex; }
+.times { position: sticky; top: 0; z-index: 3; height: 30px; background: var(--bg); }
+.times > * { flex: none; width: var(--slot); border: 1px solid var(--dim); padding: 5px 6px; font-size: 13px; }
+.times .clock { position: sticky; left: 0; width: var(--chan); background: var(--acc); color: var(--bg); z-index: 1; }
+.chan { height: 58px; }
+.chan .name {
+  position: sticky; left: 0; z-index: 2; flex: none; width: var(--chan);
+  background: var(--bg); border: 1px solid var(--dim); padding: 4px 6px;
+  text-align: left; font-size: 13px; overflow: hidden; touch-action: manipulation;
+}
+.chan .name b { display: block; font-weight: normal; color: var(--acc); }
+.chan .name span { display: block; overflow: hidden; max-height: 2.4em; line-height: 1.2; overflow-wrap: anywhere; }
+.chan.on .name { background: var(--acc); color: var(--bg); }
+.chan.on .name b { color: inherit; }
+.lane { position: relative; flex: none; }
+.prog {
+  position: absolute; top: 0; bottom: 0; border: 1px solid var(--dim); background: none;
+  padding: 6px 0; text-align: left; font-size: 14px; touch-action: manipulation;
+}
+.prog span {   /* keeps the title in view while its box scrolls past */
+  position: sticky; left: var(--chan); display: block; max-width: 100%;
+  width: fit-content; padding: 0 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.prog span + span { font-size: 12px; color: var(--sec); }
+.prog.airing { background: color-mix(in srgb, var(--dim) 45%, var(--bg)); }
+.prog.picked { background: var(--acc); color: var(--bg); }
+.prog.picked span { color: inherit; }
+#nowLine { position: absolute; top: 30px; bottom: 0; width: 2px; background: var(--acc); z-index: 1; opacity: .6; pointer-events: none; }
+#guideMsg { padding: 32px 20px; text-align: center; color: var(--sec); white-space: pre-line; }
+#guideTools { padding: 6px 14px; border-top: 2px solid var(--dim); }
+
+/* Remote */
+#remoteTab { overflow-y: auto; }
+#remoteTab > .row { padding: 0 14px 12px; }
+#seek { width: 100%; height: 36px; background: transparent; appearance: none; -webkit-appearance: none; display: block; }
+#seek::-webkit-slider-runnable-track { height: 14px; border: 2px solid var(--sec); }
+#seek::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 30px; margin-top: -10px; background: var(--acc); }
+#seek::-moz-range-track { height: 12px; border: 2px solid var(--sec); }
+#seek::-moz-range-thumb { width: 16px; height: 30px; border: 0; border-radius: 0; background: var(--acc); }
+#seek:disabled { opacity: .35; }
+#plSeek > * + * { margin-top: 4px; }
+#pad { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; }
+.col { display: flex; flex-direction: column; gap: 10px; flex: 0 0 62px; }
+.col .btn { height: 64px; }
+#dpad {
+  flex: 0 1 250px; aspect-ratio: 1; display: grid; gap: 6px;
+  grid: 1fr 1fr 1fr / 1fr 1fr 1fr;
+  grid-template-areas: ". up ." "left ok right" ". down .";
+}
+#dpad .up { grid-area: up; } #dpad .down { grid-area: down; }
+#dpad .left { grid-area: left; } #dpad .right { grid-area: right; }
+#dpad .ok { grid-area: ok; font-size: 20px; }
+#dpad i { display: inline-block; border: 11px solid transparent; }
+#dpad .up i { border-bottom-color: currentColor; margin-top: -11px; }
+#dpad .down i { border-top-color: currentColor; margin-bottom: -11px; }
+#dpad .left i { border-right-color: currentColor; margin-left: -11px; }
+#dpad .right i { border-left-color: currentColor; margin-right: -11px; }
+
+/* Sheet (episodes, new schedule) and messages */
+#sheet {
+  position: fixed; inset: 0; z-index: 10; background: var(--bg); display: flex; flex-direction: column;
+  gap: 10px; padding: calc(12px + env(safe-area-inset-top)) 14px calc(12px + env(safe-area-inset-bottom));
+}
+#sheetBody { overflow-y: auto; min-height: 0; }
+#sheetBody p { margin-bottom: 16px; color: var(--sec); }
+#sheetBody > .btn { margin-bottom: 10px; }
+.season { color: var(--acc); padding: 14px 0 6px; }
+.ep {
+  display: flex; gap: 10px; width: 100%; min-height: 46px; align-items: center; text-align: left;
+  background: none; border: 0; border-top: 1px solid var(--dim); padding: 6px 4px;
+}
+.ep b { font-weight: normal; color: var(--acc); flex: 0 0 40px; }
+.ep.seen { color: var(--sec); }
+.ep.on { background: var(--acc); color: var(--bg); } .ep.on b { color: inherit; }
+#toast {
+  position: fixed; left: 14px; right: 14px; bottom: 76px; z-index: 20; padding: 12px; text-align: center;
+  background: var(--acc); color: var(--bg);
+}
+
+/* Sideways: the program beside the guide, the player beside the remote. */
+@media (orientation: landscape) and (max-height: 560px) {
+  #guideTab { display: grid; grid: 1fr auto / 42% 1fr; }
+  #info { min-height: 0; overflow-y: auto; }
+  #guide { border-top: 0; border-left: 2px solid var(--dim); grid-column: 2; grid-row: 1 / 3; }
+  #guideTools { grid-column: 1; }
+  #remoteTab:not([hidden]) { display: grid; grid: 1fr auto / 1fr 1fr; }
+  #pad { grid-column: 2; grid-row: 1 / 3; }
+  nav button { height: 40px; }
+}
+
+/* Nothing in the program half may be squashed; it scrolls instead. */
+#info > *, #player > * { flex-shrink: 0; }
+/* Shorter phones: a tighter program half, so the guide keeps its half. */
+@media (orientation: portrait) and (max-height: 740px) {
+  #info { max-height: 50%; min-height: 0; overflow-y: auto; gap: 5px; padding: 8px 14px; }
+  #info h1 { font-size: 20px; -webkit-line-clamp: 1; }
+  #infoEpisode { -webkit-line-clamp: 1; }
+  #infoLive .btn { min-height: 38px; }
+  #guideTools { padding: 4px 14px; }
+  #guideTools .btn { min-height: 40px; }
+}

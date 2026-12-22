@@ -1,0 +1,9 @@
+{
+  "name": "240-MP",
+  "short_name": "240-MP",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0A0094",
+  "theme_color": "#0A0094",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

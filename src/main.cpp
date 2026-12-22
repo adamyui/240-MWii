@@ -36,6 +36,7 @@
 #include "update/UpdateManager.h"
 #include "network/WifiManager.h"
 #include "network/BluetoothManager.h"
+#include "companion/CompanionServer.h"
 #include "util/ExecPath.h"
 #include "util/DisplayHandoff.h"
 #ifdef Q_OS_MAC
@@ -319,6 +320,8 @@ int main(int argc, char *argv[]) {
     UpdateManager       updateManager(appRoot, dataRoot);
     WifiManager         wifiManager;
     BluetoothManager    bluetoothManager;
+    CompanionServer     companionServer(appRoot, dataRoot, &appCore, &mpvController,
+                                        &inputManager, &tvGuideBackend);
 
     // Playback follows the UI's display: mpv gets a --fs-screen* arg derived
     // from this on macOS / desktop Linux (no-op at index 0 and on headless).
@@ -352,6 +355,7 @@ int main(int argc, char *argv[]) {
     ctx->setContextProperty("updateManager", &updateManager);
     ctx->setContextProperty("wifiManager",   &wifiManager);
     ctx->setContextProperty("bluetoothManager", &bluetoothManager);
+    ctx->setContextProperty("companionServer", &companionServer);
 #ifdef Q_OS_MAC
     // Target display geometry in Qt coordinates (top-left origin), so the QML
     // Window bindings position onto the chosen screen. The native fullscreen
@@ -375,6 +379,7 @@ int main(int argc, char *argv[]) {
     // Gamepad key events are posted straight to the root window so they reach
     // the QML focus item even when another window (mpv) holds OS focus.
     inputManager.setTargetWindow(qobject_cast<QQuickWindow *>(engine.rootObjects().first()));
+    companionServer.setRootObject(engine.rootObjects().first());
 
 #ifdef Q_OS_MAC
     if (QWindow *win = qobject_cast<QWindow *>(engine.rootObjects().first())) {

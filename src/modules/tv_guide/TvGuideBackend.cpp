@@ -923,6 +923,7 @@ void TvGuideBackend::reroll(bool noCommercials) {
     qInfo("[TvGuide] re-rolled%s", m_noAds ? " (no commercials)" : "");
     m_days.clear();
     m_chain.clear();
+    emit scheduleChanged();
 }
 
 static QString dayKey(int channel, const QDate &d) {

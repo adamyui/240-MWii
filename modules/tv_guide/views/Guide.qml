@@ -224,6 +224,7 @@ FocusScope {
     Connections {
         target: tvGuideBackend
         function onReadyChanged() { if (tvGuideBackend.ready) guideRoot.onGuideReady() }
+        function onScheduleChanged() { guideRoot.refreshPrograms() }   // re-rolled from the phone app
         function onScanProgress(done, total) {
             guideRoot.scanText = "READING VIDEO LENGTHS " + done + " / " + total
         }

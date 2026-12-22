@@ -155,6 +155,8 @@ Wii-style pointer support for air-mouse remotes and an icon-tile home screen.
   measures its loudness with an astats filter, asked over its IPC socket).
   A paused video has no sound, so there the colors just change on their
   own.
+- **Phone app.** *Settings > Phone App > ON*: a TV guide and remote for your
+  phone, served by the Pi itself. See *Phone app* below.
 
 ## How it works
 
@@ -731,6 +733,34 @@ private playlists and Liked Music don't work).
 - **Skip:** **RB** next song, **LB** previous (or a remote's CH+ / CH-,
   next / previous keys).
 - A volume change shows **MUSIC VOLUME nn** for a moment.
+
+## Phone app
+
+A TV guide and remote that runs in a phone's browser, in the TV's color theme.
+
+1. *Settings > Phone App > ON* on the TV (it's OFF by default). The row's help
+   text shows the address, `http://<the Pi's IP>:2400`.
+2. Open that address on a phone on the same network, tap **SHOW A CODE ON THE
+   TV**, and type the 6 digits. The phone stays paired for a year.
+3. In Chrome, *Add to Home screen* keeps it as an icon.
+
+- **GUIDE:** what's on now on top, with the channel, volume, track, crop,
+  quality and sleep buttons; the guide below, scrolling both ways. Tap a
+  channel to watch it, or a program to read about it. **NEW SCHEDULE** re-rolls,
+  with or without commercials.
+- **REMOTE:** for Plex, Jellyfin and Local Files, seeking, pause, skip and the
+  show's episode list, plus arrows / OK / BACK / HOME for the menus. It opens
+  by itself when one of their videos starts.
+
+**Who can use it.** Only devices on the home network, and only paired ones.
+Turning Phone App OFF stops the server and unpairs every phone. It's plain
+HTTP, so don't forward port 2400 to the internet.
+
+**How it works.** `src/companion/CompanionServer.cpp` is a small web server
+inside the app; `companion/` holds the phone's screens (edit them and reload,
+no build needed when run from the source folder). An open phone asks for the
+state about once a second and stops when its screen is off.
+`scripts/mpv-companion.lua` reports the tracks, crop and mute from mpv.
 
 ## VCR Display (front-panel OLED)
 
